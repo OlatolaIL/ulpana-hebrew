@@ -7,6 +7,8 @@ import { AiBudgetExceeded, consumeAiBudget } from './aiBudget';
 import { RequestBodyError } from './requestBody';
 import type { UserSession } from '@/types';
 import { FREE_GUEST_LESSONS_LIMIT } from './config';
+import { hasGuestDemoPassCookie } from './attribution';
+import { isActiveProSession } from './serverAccess';
 
 export type AiErrorCategory =
   | 'app_rate_limit'
@@ -64,7 +66,7 @@ export async function checkAiRequest(req: NextRequest): Promise<UserSession | nu
   }
   await initDatabase();
   const identityKey = createHash('sha256').update(`${session ? 'user' : 'guest'}:${identity}`).digest('hex');
-  try { await consumeAiBudget(db, identityKey, Boolean(session)); }
+  try { await consumeAiBudget(db, identityKey, Boolean(session), isActiveProSession(session)); }
   catch (error) {
     if (error instanceof AiBudgetExceeded) throw new AiRequestError(error.message, 429);
     throw error;
@@ -103,7 +105,7 @@ export async function readAiJson<T>(req: NextRequest): Promise<T> {
     if (value !== undefined && (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 100)) {
       throw new AiRequestError('Некорректный номер урока.', 400);
     }
-    if (typeof value === 'number' && value > FREE_GUEST_LESSONS_LIMIT && !session) {
+    if (typeof value === 'number' && value > FREE_GUEST_LESSONS_LIMIT && !session && !hasGuestDemoPassCookie(req, value)) {
       throw new AiRequestError('Для этого урока войдите в бесплатный аккаунт.', 401);
     }
   }

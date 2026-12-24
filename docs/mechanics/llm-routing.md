@@ -16,9 +16,11 @@
 ### L-01. Приоритет Gemini + страховка Groq (R-21)
 * **Уровень:** 🔴 `BLOCKING`
 * **Правило:** Во всех AI-маршрутах (`/api/ai/chat`, `/api/ai/dialogue/evaluate`, `/api/ai/phone`, `/api/ai/phone/debrief`, `/api/ai/essay/evaluate`, `/api/ai/lookup`, `/api/ai/conjugate`) Gemini опрашивается первым.
-* **Каскад ключей Gemini:**
-  1. `GEMINI_PRIMARY_API_KEY` (или `GEMINI_AI_STUDIO_KEY`) — основной промышленный ключ.
-  2. `GEMINI_API_KEY` (или `GEMINI_FALLBACK_API_KEY`) — резервный рабочий ключ.
+* **Каскад ключей Gemini (Free-Tier Pool):**
+  1. `GEMINI_PRIMARY_API_KEY` (или `GEMINI_AI_STUDIO_KEY`) — основной ключ.
+  2. `GEMINI_SECONDARY_API_KEY` — второй рабочий ключ пула.
+  3. `GEMINI_API_KEY` (или `GEMINI_FALLBACK_API_KEY`) — резервный рабочий ключ.
+  *(Ключи синтеза `GEMINI_TTS_API_KEY` / `GEMINI_TTS_KEY_*` изолированы от текстового пула).*
 * **Groq Fallback:**
   - Groq выступает в качестве автоматической страховки при сбое Gemini, получении HTTP 429/503 или превышении лимита времени ответа (`attemptTimeout <= 4500 мс`).
   - Прямой запрос к Groq в обход Gemini без сбоя запрещён, кроме случаев явного выбора провайдера в отладочных тестах.
@@ -31,8 +33,8 @@
      - Модели: Gemini Flash-Lite (`gemini-3.5-flash-lite`) $\rightarrow$ Groq (`qwen/qwen3.8-27b`, `openai/gpt-oss-20b`).
      - **Запрет (P-07):** Модели класса 120B категорически запрещены в активном звонке из-за задержки 5–15 сек.
   2. **Аналитический разбор (`debrief`) и проверка эссе (`essay`):**
-     - Цель: глубокий reasoning, точный разбор ошибок с цитатами.
-     - Модели: Gemini Flash (`gemini-3.6-flash`) $\rightarrow$ Groq Reasoning (`openai/gpt-oss-120b`).
+     - Цель: глубокий разбор ошибок с цитатами без зависаний (>10с таймауты `gemini-3.6-flash` исключены).
+     - Модели: Gemini Flash-Lite (`gemini-3.5-flash-lite`, таймаут попытки `<= 4500 мс`) $\rightarrow$ Groq Reasoning (`openai/gpt-oss-120b` / `qwen/qwen3.8-27b`).
   3. **Диалоги и чат (`dialogue`, `chat`):**
      - Модели: Gemini Flash-Lite $\rightarrow$ Groq Qwen 27B / GPT-OSS 20B.
 

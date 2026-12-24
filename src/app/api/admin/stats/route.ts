@@ -22,6 +22,13 @@ export async function GET(req: NextRequest) {
           proUsers: 0,
           totalCompletedLessons: 0,
           activeUsersWeek: 0,
+          funnel: {
+            activatedUsers: 0,
+            voiceCallUsers: 0,
+            promoCapturedUsers: 0,
+            d7RetentionPct: 0,
+          },
+          topSources: [],
         },
         recentActivity: [],
       });
@@ -67,7 +74,52 @@ export async function GET(req: NextRequest) {
     `);
     const activeUsersWeek = parseInt(activeLearnersRes.rows[0]?.count || '0', 10);
 
-    // 7. Лента недавней активности
+    // 7. Воронка активации, Retention D7 и источники трафика (UTM / Промокоды)
+    const funnelRes = await db.query(`
+      SELECT
+        (SELECT COUNT(DISTINCT user_id) FROM ulpana_lesson_progress) AS activated_users,
+        (SELECT COUNT(DISTINCT user_id) FROM ulpana_call_logs WHERE user_id IS NOT NULL AND user_id != '') AS voice_call_users,
+        (SELECT COUNT(*) FROM ulpana_users WHERE (promo_pending IS NOT NULL AND promo_pending != '') OR COALESCE(array_length(activated_promos, 1), 0) > 0) AS promo_users,
+        (SELECT COUNT(*) FROM ulpana_users WHERE created_at <= NOW() - INTERVAL '7 days') AS cohort_7d_total,
+        (SELECT COUNT(DISTINCT u.id)
+         FROM ulpana_users u
+         INNER JOIN ulpana_lesson_progress lp ON lp.user_id = u.id
+         WHERE u.created_at <= NOW() - INTERVAL '7 days'
+           AND lp.updated_at >= u.created_at + INTERVAL '24 hours') AS cohort_7d_retained
+    `);
+    const fRow = funnelRes.rows[0] || {};
+    const cohort7dTotal = parseInt(fRow.cohort_7d_total || '0', 10);
+    const cohort7dRetained = parseInt(fRow.cohort_7d_retained || '0', 10);
+    const funnel = {
+      activatedUsers: parseInt(fRow.activated_users || '0', 10),
+      voiceCallUsers: parseInt(fRow.voice_call_users || '0', 10),
+      promoCapturedUsers: parseInt(fRow.promo_users || '0', 10),
+      d7RetentionPct: cohort7dTotal > 0 ? Math.round((cohort7dRetained / cohort7dTotal) * 100) : 0,
+    };
+
+    const sourcesRes = await db.query(`
+      SELECT
+        COALESCE(
+          NULLIF(LOWER(TRIM(u.utm_source)), ''),
+          NULLIF(UPPER(TRIM(u.referral_source)), ''),
+          NULLIF(UPPER(TRIM(u.promo_pending)), ''),
+          'organic'
+        ) AS source,
+        COUNT(*)::int AS users_count,
+        COUNT(DISTINCT lp.user_id)::int AS active_count
+      FROM ulpana_users u
+      LEFT JOIN ulpana_lesson_progress lp ON lp.user_id = u.id
+      GROUP BY 1
+      ORDER BY users_count DESC
+      LIMIT 8
+    `);
+    const topSources = sourcesRes.rows.map((r) => ({
+      source: r.source,
+      usersCount: Number(r.users_count || 0),
+      activeCount: Number(r.active_count || 0),
+    }));
+
+    // 8. Лента недавней активности
     const recentActivityRes = await db.query(`
       SELECT 
         lp.id,
@@ -106,6 +158,8 @@ export async function GET(req: NextRequest) {
         proUsers,
         totalCompletedLessons,
         activeUsersWeek,
+        funnel,
+        topSources,
       },
       recentActivity,
     });

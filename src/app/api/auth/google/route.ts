@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyGoogleIdToken, fetchGoogleUserInfo, createSessionToken } from '@/lib/auth';
 import { getDbPool, initDatabase } from '@/lib/db';
 import { isVipUser, VIP_EXPIRES_AT } from '@/lib/vipUsers';
+import { applyAuthAttributionFromCookies } from '@/lib/attribution';
 import { UserSession } from '@/types';
 
 export async function POST(req: NextRequest) {
@@ -95,18 +96,8 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Авто-привязка промокода из cookie-моста (устанавливается клиентом при переходе по ?promo=)
-      const promoRefCookie = req.cookies.get('ulpana_promo_ref')?.value;
-      if (promoRefCookie) {
-        const promoCode = decodeURIComponent(promoRefCookie).trim().toUpperCase().slice(0, 64);
-        if (promoCode) {
-          await db.query(
-            `UPDATE ulpana_users SET promo_pending = $1, updated_at = NOW()
-             WHERE id = $2 AND (promo_pending IS NULL OR promo_pending = '')`,
-            [promoCode, userId]
-          );
-        }
-      }
+      // Авто-привязка промокода и UTM-источника из cookie-моста
+      await applyAuthAttributionFromCookies(db, req, userId);
     }
 
     // 3. Создаем сессию

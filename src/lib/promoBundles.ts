@@ -75,22 +75,53 @@ export const DEFAULT_BUNDLES: PromoAccessBundle[] = [
 ];
 
 /**
- * Начальная карта привязки промокодов к системным пакетам.
- * Ранее была захардкожена прямо в permissions.ts.
+ * Начальная карта привязки промокодов к системным пакетам бессрочного доступа.
+ * ВАЖНО: Массовые канальные промокоды трафика (YT, TG, INSTA, TIKTOK, FB, ALEF69)
+ * дают ТОЛЬКО временный 30-дневный триал PRO и НЕ должны привязываться к вечному bundle_all_free!
  */
 export const DEFAULT_PROMO_BUNDLE_MAPPINGS: Record<string, string> = {
   LATTE_MAMA: 'bundle_moms',
   MOMS: 'bundle_moms',
   TG_MAMA: 'bundle_moms',
-  ALEF69: 'bundle_all_free',
-  ULPANA69: 'bundle_all_free',
-  YT: 'bundle_all_free',
-  YOUTUBE: 'bundle_all_free',
-  TG: 'bundle_all_free',
-  INSTA: 'bundle_all_free',
-  TIKTOK: 'bundle_all_free',
-  FB: 'bundle_all_free',
 };
+
+export interface StandardTrialPromoSeed {
+  code: string;
+  daysValid: number;
+  maxUses: number;
+  channel: string;
+  description: string;
+}
+
+/**
+ * Реестр стандартных маркетинговых промокодов (дают триал PRO на N дней после окончания беты, без вечной разблокировки всего курса).
+ */
+export const STANDARD_TRIAL_PROMO_SEEDS: Record<string, Omit<StandardTrialPromoSeed, 'code'>> = {
+  YT: { daysValid: 30, maxUses: 5000, channel: 'yt', description: 'YouTube Shorts · 30 дней PRO' },
+  YOUTUBE: { daysValid: 30, maxUses: 5000, channel: 'yt', description: 'YouTube · 30 дней PRO' },
+  TG: { daysValid: 30, maxUses: 5000, channel: 'tg', description: 'Telegram @ulpana_il · 30 дней PRO' },
+  TG_GENERAL: { daysValid: 14, maxUses: 2000, channel: 'tg', description: 'Telegram закреп · 14 дней PRO' },
+  INSTA: { daysValid: 30, maxUses: 5000, channel: 'insta', description: 'Instagram Reels · 30 дней PRO' },
+  TIKTOK: { daysValid: 30, maxUses: 5000, channel: 'tiktok', description: 'TikTok · 30 дней PRO' },
+  FB: { daysValid: 30, maxUses: 5000, channel: 'fb', description: 'Facebook · 30 дней PRO' },
+  FB_POST: { daysValid: 30, maxUses: 5000, channel: 'fb', description: 'Facebook пост · 30 дней PRO' },
+  LATTE: { daysValid: 30, maxUses: 2000, channel: 'fb', description: 'Тыквенный латте · 30 дней PRO' },
+  OLE2026: { daysValid: 30, maxUses: 2000, channel: 'other', description: 'Оле Хадаш · 30 дней PRO' },
+  ALEF69: { daysValid: 30, maxUses: 2000, channel: 'yt', description: 'Кампания Урок 69 · 30 дней PRO' },
+  ULPANA69: { daysValid: 30, maxUses: 2000, channel: 'yt', description: 'Кампания Урок 69 · 30 дней PRO' },
+  GANDEL: { daysValid: 30, maxUses: 1000, channel: 'fb', description: 'Школы и сады · 30 дней PRO' },
+  TLV: { daysValid: 30, maxUses: 1000, channel: 'fb', description: 'Тель-Авив · 30 дней PRO' },
+  HAIFA: { daysValid: 30, maxUses: 1000, channel: 'fb', description: 'Хайфа · 30 дней PRO' },
+  CENTER: { daysValid: 30, maxUses: 1000, channel: 'fb', description: 'Центр Израиля · 30 дней PRO' },
+};
+
+export function resolveStandardTrialPromoSeed(promoCode?: string | null): StandardTrialPromoSeed | null {
+  if (!promoCode) return null;
+  const clean = promoCode.trim().toUpperCase();
+  const seed = STANDARD_TRIAL_PROMO_SEEDS[clean];
+  if (!seed) return null;
+  return { code: clean, ...seed };
+}
 
 /**
  * Найти бандл по его ID среди переданных или дефолтных

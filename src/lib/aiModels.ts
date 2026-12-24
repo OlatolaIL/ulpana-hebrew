@@ -1,14 +1,17 @@
 export type AiTaskType = 'essay' | 'phone' | 'chat' | 'lookup' | 'conjugate' | 'debrief' | 'dialogue';
 
 /**
- * Resolves Gemini API keys in priority order:
- * 1. GEMINI_PRIMARY_API_KEY (or GEMINI_AI_STUDIO_KEY) - primary key used for all tasks
- * 2. GEMINI_API_KEY (or GEMINI_FALLBACK_API_KEY) - backup/reserve key
+ * Resolves free-tier & runtime Gemini API keys in priority order:
+ * 1. GEMINI_PRIMARY_API_KEY (or GEMINI_AI_STUDIO_KEY) - primary key
+ * 2. GEMINI_SECONDARY_API_KEY - secondary free-tier key
+ * 3. GEMINI_API_KEY (or GEMINI_FALLBACK_API_KEY) - backup/reserve key
+ * (Excludes GEMINI_TTS_API_KEY / GEMINI_TTS_KEY_* to keep depleted prepaid TTS keys isolated)
  */
 export function geminiApiKeys(): string[] {
   const primary = (process.env.GEMINI_PRIMARY_API_KEY || process.env.GEMINI_AI_STUDIO_KEY || '').trim();
+  const secondary = (process.env.GEMINI_SECONDARY_API_KEY || '').trim();
   const backup = (process.env.GEMINI_API_KEY || process.env.GEMINI_FALLBACK_API_KEY || '').trim();
-  return [...new Set([primary, backup].filter(Boolean))];
+  return [...new Set([primary, secondary, backup].filter(Boolean))];
 }
 
 /** Model IDs are deployment configuration, never supplied by the browser. */
@@ -53,17 +56,17 @@ export function groqModels(task: AiTaskType = 'chat'): string[] {
   return [...new Set([primary, fallback].filter((model): model is string => Boolean(model)))].slice(0, 2);
 }
 
-export function geminiModels(task: AiTaskType = 'chat'): string[] {
+export function geminiModels(_task: AiTaskType = 'chat'): string[] {
   const primary =
     process.env.GEMINI_MODEL?.trim() ||
-    (task === 'essay' ? 'gemini-3.6-flash' : 'gemini-3.5-flash-lite');
+    'gemini-3.5-flash-lite';
   const fallback = process.env.GEMINI_FALLBACK_MODEL?.trim();
   return [...new Set([primary, fallback].filter((model): model is string => Boolean(model)))].slice(0, 2);
 }
 
 export function geminiModel(task: AiTaskType = 'chat'): string {
   const list = geminiModels(task);
-  const selected = list[0] || 'gemini-3.6-flash';
+  const selected = list[0] || 'gemini-3.5-flash-lite';
   if (!/^[a-zA-Z0-9._-]+$/.test(selected)) throw new Error('Invalid Gemini model configuration');
   return selected;
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDbPool, initDatabase } from '@/lib/db';
 import { createSessionToken } from '@/lib/auth';
+import { applyAuthAttributionFromCookies } from '@/lib/attribution';
 import { readBoundedJson, RequestBodyError } from '@/lib/requestBody';
 import {
   checkAuthConfiguration,
@@ -53,8 +54,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Формируем сессию с сохранением канонического id профиля
+    // Формируем сессию с сохранением канонического id профиля и привязываем промокод/UTM из cookie
     const session = toUserSession(userData);
+    const attrRes = await applyAuthAttributionFromCookies(db, req, session.id);
+    if (attrRes.promoPending && !session.promoPending) {
+      session.promoPending = attrRes.promoPending;
+    }
     const sessionJwt = await createSessionToken(session);
 
     const response = NextResponse.json({

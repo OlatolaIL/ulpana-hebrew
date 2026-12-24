@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Layers, Sparkles, Loader2 } from 'lucide-react';
+import { extractAttributionFromUrl, persistClientAttribution } from '@/lib/attribution';
 
 export default function DeckDeepLinkPage() {
   const params = useParams();
@@ -11,19 +12,29 @@ export default function DeckDeepLinkPage() {
   useEffect(() => {
     const rawId = params?.id;
     const deckId = rawId ? String(rawId) : 'verbs-alef-1';
-    const promo = searchParams.get('promo') || searchParams.get('ref');
+    const attr = typeof window !== 'undefined' ? extractAttributionFromUrl(window.location.href) : { promo: null, utmSource: null, utmMedium: null, utmCampaign: null };
+    const promo = attr.promo || searchParams.get('promo') || searchParams.get('ref');
 
-    if (promo && typeof window !== 'undefined') {
-      try {
-        const cleanPromo = promo.trim().toUpperCase();
-        localStorage.setItem('ulpana_pending_promo', cleanPromo);
-        localStorage.setItem('ulpana_referral_source', cleanPromo);
-        localStorage.setItem('ulpana_promo_captured_at', Date.now().toString());
-      } catch {}
+    if (typeof window !== 'undefined') {
+      persistClientAttribution({ ...attr, promo: promo ? promo.trim().toUpperCase() : null });
+      if (promo) {
+        try {
+          const cleanPromo = promo.trim().toUpperCase();
+          localStorage.setItem('ulpana_pending_promo', cleanPromo);
+          localStorage.setItem('ulpana_referral_source', cleanPromo);
+          localStorage.setItem('ulpana_promo_captured_at', Date.now().toString());
+        } catch {}
+      }
     }
 
-    const targetUrl = promo
-      ? `/?promo=${encodeURIComponent(promo)}#decks/${deckId}`
+    const fwd = new URLSearchParams();
+    if (promo) fwd.set('promo', promo);
+    if (attr.utmSource) fwd.set('utm_source', attr.utmSource);
+    if (attr.utmMedium) fwd.set('utm_medium', attr.utmMedium);
+    if (attr.utmCampaign) fwd.set('utm_campaign', attr.utmCampaign);
+    const qs = fwd.toString();
+    const targetUrl = qs
+      ? `/?${qs}#decks/${deckId}`
       : `/#decks/${deckId}`;
 
     window.location.replace(targetUrl);

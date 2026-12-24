@@ -75,6 +75,10 @@ async function initializeDatabase() {
       ALTER TABLE ulpana_users ADD COLUMN IF NOT EXISTS unlocked_decks TEXT[] DEFAULT '{}';
       ALTER TABLE ulpana_users ADD COLUMN IF NOT EXISTS unlocked_categories TEXT[] DEFAULT '{}';
       ALTER TABLE ulpana_users ADD COLUMN IF NOT EXISTS unlocked_lessons INT[] DEFAULT '{}';
+      ALTER TABLE ulpana_users ADD COLUMN IF NOT EXISTS utm_source TEXT DEFAULT NULL;
+      ALTER TABLE ulpana_users ADD COLUMN IF NOT EXISTS utm_medium TEXT DEFAULT NULL;
+      ALTER TABLE ulpana_users ADD COLUMN IF NOT EXISTS utm_campaign TEXT DEFAULT NULL;
+      ALTER TABLE ulpana_users ADD COLUMN IF NOT EXISTS referral_source TEXT DEFAULT NULL;
     `);
 
     // 2. Таблица прогресса по урокам

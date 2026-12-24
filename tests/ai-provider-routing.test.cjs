@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { NextRequest } = require('next/server');
-const { resolveAiKeys } = require('../src/lib/aiModels.ts');
+const { resolveAiKeys, geminiModels, geminiModel } = require('../src/lib/aiModels.ts');
 
 test('a custom provider key is never routed to a different provider', () => {
   const saved = {
@@ -38,21 +38,38 @@ test('a custom provider key is never routed to a different provider', () => {
   }
 });
 
-test('GEMINI_PRIMARY_API_KEY takes precedence over GEMINI_API_KEY with dual-key fallback list', () => {
+test('GEMINI_PRIMARY_API_KEY takes precedence over GEMINI_SECONDARY_API_KEY and GEMINI_API_KEY, and essay uses fast flash-lite without hanging 3.6-flash', () => {
   const saved = {
     primary: process.env.GEMINI_PRIMARY_API_KEY,
+    secondary: process.env.GEMINI_SECONDARY_API_KEY,
     backup: process.env.GEMINI_API_KEY,
+    model: process.env.GEMINI_MODEL,
   };
   process.env.GEMINI_PRIMARY_API_KEY = 'primary-ai-studio-key';
+  delete process.env.GEMINI_SECONDARY_API_KEY;
   process.env.GEMINI_API_KEY = 'backup-google-cloud-key';
+  delete process.env.GEMINI_MODEL;
   try {
     const resolved = resolveAiKeys('gemini');
     assert.equal(resolved.geminiKey, 'primary-ai-studio-key');
     assert.equal(resolved.geminiFallbackKey, 'backup-google-cloud-key');
     assert.deepEqual(resolved.geminiKeys, ['primary-ai-studio-key', 'backup-google-cloud-key']);
+
+    process.env.GEMINI_SECONDARY_API_KEY = 'secondary-free-key';
+    const resolvedThree = resolveAiKeys('gemini');
+    assert.deepEqual(resolvedThree.geminiKeys, [
+      'primary-ai-studio-key',
+      'secondary-free-key',
+      'backup-google-cloud-key',
+    ]);
+
+    assert.equal(geminiModel('essay'), 'gemini-3.5-flash-lite');
+    assert.deepEqual(geminiModels('essay'), ['gemini-3.5-flash-lite']);
   } finally {
     if (saved.primary === undefined) delete process.env.GEMINI_PRIMARY_API_KEY; else process.env.GEMINI_PRIMARY_API_KEY = saved.primary;
+    if (saved.secondary === undefined) delete process.env.GEMINI_SECONDARY_API_KEY; else process.env.GEMINI_SECONDARY_API_KEY = saved.secondary;
     if (saved.backup === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = saved.backup;
+    if (saved.model === undefined) delete process.env.GEMINI_MODEL; else process.env.GEMINI_MODEL = saved.model;
   }
 });
 

@@ -35,10 +35,9 @@ const geminiKeys = [
 ].filter(Boolean);
 
 const ttsModels = [
-  'gemini-2.5-flash-preview-tts',
+  'gemini-3.8-flash-tts',
   'gemini-3.8-flash-lite-tts',
   'gemini-3.1-flash-tts-preview',
-  'gemini-3.8-flash-tts'
 ];
 
 async function callGeminiTts(text, voiceName = 'Aoede') {

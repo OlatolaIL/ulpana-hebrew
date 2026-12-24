@@ -3,6 +3,9 @@ import { readAiJson, fetchAi, aiErrorResponse, textOnlyEvaluation } from '@/lib/
 import { detectHebrewGrammarErrors, detectHebrewWordOrderErrors } from '@/lib/hebrewFeedback';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySessionToken } from '@/lib/auth';
+import { getDbPool } from '@/lib/db';
+import { hasGuestDemoPassCookie } from '@/lib/attribution';
+import { getServerEarlyAccessFree, hasProStageServerAccess } from '@/lib/serverAccess';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { IS_EARLY_ACCESS_FREE, FREE_LESSONS_LIMIT, FREE_GUEST_LESSONS_LIMIT } from '@/lib/config';
 import { stripNikkud } from '@/lib/transcription';
@@ -163,15 +166,16 @@ export async function POST(req: NextRequest) {
     // 1. Проверка авторизации: уроки с 3-го требуют бесплатной регистрации
     const sessionCookie = req.cookies.get('ulpana_session')?.value;
     const session = sessionCookie ? await verifySessionToken(sessionCookie) : null;
-    if (!session && lessonNumber > FREE_GUEST_LESSONS_LIMIT) {
+    if (!session && lessonNumber > FREE_GUEST_LESSONS_LIMIT && !hasGuestDemoPassCookie(req, lessonNumber)) {
       return NextResponse.json(
         textOnlyEvaluation({ error: 'Unauthorized: Требуется бесплатная регистрация для доступа к урокам с 3-го' }),
         { status: 401 }
       );
     }
-    if (!IS_EARLY_ACCESS_FREE && (!session || session.subscriptionTier !== 'pro') && lessonNumber > FREE_LESSONS_LIMIT) {
+    const isEarlyAccessFree = await getServerEarlyAccessFree(getDbPool());
+    if (!hasProStageServerAccess(lessonNumber, session, isEarlyAccessFree) && !hasGuestDemoPassCookie(req, lessonNumber)) {
       return NextResponse.json(
-        textOnlyEvaluation({ error: 'Unauthorized: Требуется подписка PRO для уроков выше 30-го' }),
+        textOnlyEvaluation({ error: 'Unauthorized: Для ролевого диалога этого урока требуется подписка PRO' }),
         { status: 403 }
       );
     }
@@ -275,12 +279,9 @@ Return STRICT JSON only:
             contents: [{ parts: [{ text: systemPrompt }] }],
             generationConfig: {
               responseMimeType: 'application/json',
-              thinkingConfig: {
-                thinkingBudget: 512,
-              },
             },
           }),
-        });
+        }, 4500);
 
         if (res.ok) {
           const data = await res.json();
@@ -324,7 +325,7 @@ Return STRICT JSON only:
               temperature: 0.2,
               response_format: { type: 'json_object' },
             }),
-          });
+          }, 8000);
 
           if (res.ok) {
             const data = await res.json();

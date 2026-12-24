@@ -65,6 +65,17 @@ interface AdminStats {
   proUsers: number;
   totalCompletedLessons: number;
   activeUsersWeek: number;
+  funnel?: {
+    activatedUsers: number;
+    voiceCallUsers: number;
+    promoCapturedUsers: number;
+    d7RetentionPct: number;
+  };
+  topSources?: Array<{
+    source: string;
+    usersCount: number;
+    activeCount: number;
+  }>;
 }
 
 interface RecentActivityItem {
@@ -179,17 +190,17 @@ interface AdminEssay {
 }
 
 const CHANNEL_PRESETS = [
-  { code: 'TG', name: 'Telegram (@ulpana_il)', channel: 'tg', type: 'general' as const, days: 30, uses: 1000, desc: 'Для канала Telegram @ulpana_il', bundleId: 'bundle_all_free' },
-  { code: 'TG_GENERAL', name: 'Telegram (Общий)', channel: 'tg', type: 'general' as const, days: 14, uses: 500, desc: 'Ссылка в описании / закреп канала @ulpana_il', bundleId: null },
-  { code: 'TG_MAMA', name: 'Telegram (Пост для мам)', channel: 'tg', type: 'post' as const, days: 30, uses: 1000, desc: 'Пост для мам в канале @ulpana_il', bundleId: 'bundle_moms' },
-  { code: 'LATTE_MAMA', name: 'FB Тыквенный латте (Мамы)', channel: 'fb', type: 'post' as const, days: 30, uses: 1000, desc: 'Пост Сергея для мам в группе «Тыквенный латте»', bundleId: 'bundle_moms' },
-  { code: 'FB', name: 'Facebook (Общий)', channel: 'fb', type: 'general' as const, days: 30, uses: 500, desc: 'Кнопка на странице FB / реклама', bundleId: 'bundle_all_free' },
-  { code: 'INSTA', name: 'Instagram', channel: 'insta', type: 'general' as const, days: 30, uses: 500, desc: 'Ссылка в шапке профиля (био) / Reels', bundleId: 'bundle_all_free' },
-  { code: 'TIKTOK', name: 'TikTok', channel: 'tiktok', type: 'general' as const, days: 30, uses: 500, desc: 'Ссылка в описании профиля (био) / видео', bundleId: 'bundle_all_free' },
-  { code: 'YT', name: 'YouTube', channel: 'yt', type: 'general' as const, days: 30, uses: 500, desc: 'Описание видео, Shorts и закрепленный комментарий', bundleId: 'bundle_all_free' },
-  { code: 'LATTE', name: 'Тыквенный латте (Общий)', channel: 'fb', type: 'general' as const, days: 14, uses: 500, desc: 'Общий код для группы «Тыквенный латте»', bundleId: null },
-  { code: 'MOMS', name: 'Мамы Израиля (Общий)', channel: 'other', type: 'general' as const, days: 30, uses: 500, desc: 'Общий промокод для мам', bundleId: 'bundle_moms' },
-  { code: 'OLE2026', name: 'Оле Хадаш', channel: 'other', type: 'general' as const, days: 30, uses: 1000, desc: 'Сообщества новых репатриантов', bundleId: null },
+  { code: 'TG', name: 'Telegram (@ulpana_il)', channel: 'tg', type: 'general' as const, days: 30, uses: 5000, desc: 'Для канала Telegram @ulpana_il (30 дней PRO)', bundleId: null },
+  { code: 'TG_GENERAL', name: 'Telegram (Общий)', channel: 'tg', type: 'general' as const, days: 14, uses: 2000, desc: 'Ссылка в описании / закреп канала @ulpana_il', bundleId: null },
+  { code: 'TG_MAMA', name: 'Telegram (Пост для мам)', channel: 'tg', type: 'post' as const, days: 30, uses: 1000, desc: 'Пост для мам в канале @ulpana_il (пакет 7 колод)', bundleId: 'bundle_moms' },
+  { code: 'LATTE_MAMA', name: 'FB Тыквенный латте (Мамы)', channel: 'fb', type: 'post' as const, days: 30, uses: 1000, desc: 'Пост для мам в группе «Тыквенный латте» (пакет 7 колод)', bundleId: 'bundle_moms' },
+  { code: 'FB', name: 'Facebook (Общий)', channel: 'fb', type: 'general' as const, days: 30, uses: 5000, desc: 'Кнопка на странице FB / посты (30 дней PRO)', bundleId: null },
+  { code: 'INSTA', name: 'Instagram', channel: 'insta', type: 'general' as const, days: 30, uses: 5000, desc: 'Ссылка в шапке профиля / Reels (30 дней PRO)', bundleId: null },
+  { code: 'TIKTOK', name: 'TikTok', channel: 'tiktok', type: 'general' as const, days: 30, uses: 5000, desc: 'Ссылка в профиле / видео TikTok (30 дней PRO)', bundleId: null },
+  { code: 'YT', name: 'YouTube', channel: 'yt', type: 'general' as const, days: 30, uses: 5000, desc: 'Описание видео и YouTube Shorts (30 дней PRO)', bundleId: null },
+  { code: 'LATTE', name: 'Тыквенный латте (Общий)', channel: 'fb', type: 'general' as const, days: 30, uses: 2000, desc: 'Общий код для группы «Тыквенный латте»', bundleId: null },
+  { code: 'MOMS', name: 'Мамы Израиля (Общий)', channel: 'other', type: 'general' as const, days: 30, uses: 1000, desc: 'Общий промокод для мам (пакет 7 колод)', bundleId: 'bundle_moms' },
+  { code: 'OLE2026', name: 'Оле Хадаш', channel: 'other', type: 'general' as const, days: 30, uses: 2000, desc: 'Сообщества новых репатриантов', bundleId: null },
 ];
 
 export default function AdminPage() {
@@ -1117,6 +1128,72 @@ export default function AdminPage() {
                 </div>
               </div>
             </div>
+
+            {/* Funnel, Retention & UTM Attribution Block */}
+            {stats?.funnel && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-white dark:bg-zinc-900 p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                      Воронка активации и Retention
+                    </span>
+                    <TrendingUp className="w-4 h-4 text-emerald-500" />
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                      <div className="text-lg font-extrabold text-zinc-900 dark:text-zinc-100">
+                        {stats.funnel.activatedUsers}
+                      </div>
+                      <div className="text-zinc-500">Начали уроки</div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                      <div className="text-lg font-extrabold text-blue-600 dark:text-blue-400">
+                        {stats.funnel.voiceCallUsers}
+                      </div>
+                      <div className="text-zinc-500">Звонили ИИ</div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                      <div className="text-lg font-extrabold text-amber-500">
+                        {stats.funnel.promoCapturedUsers}
+                      </div>
+                      <div className="text-zinc-500">С промокодом</div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                      <div className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
+                        {stats.funnel.d7RetentionPct}%
+                      </div>
+                      <div className="text-zinc-500">Возврат D1+ (когорта 7д)</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-zinc-900 p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                      Источники регистраций (UTM / Промокоды)
+                    </span>
+                    <Globe className="w-4 h-4 text-blue-500" />
+                  </div>
+                  {stats.topSources && stats.topSources.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {stats.topSources.map((src) => (
+                        <div
+                          key={src.source}
+                          className="px-3 py-1.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/70 dark:border-zinc-700/70 text-xs flex items-center gap-2"
+                        >
+                          <span className="font-bold text-zinc-800 dark:text-zinc-200">{src.source}</span>
+                          <span className="text-zinc-500">
+                            {src.usersCount} учен. ({src.activeCount} акт.)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-zinc-400">Данные UTM появятся по мере новых регистраций.</p>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Quick-Access Voice Studio Banner */}
             <div className="bg-gradient-to-r from-purple-900/10 via-indigo-900/10 to-blue-900/10 border border-purple-200 dark:border-purple-800/50 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">

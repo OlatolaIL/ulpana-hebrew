@@ -3,7 +3,10 @@ import { readAiJson, fetchAi, aiErrorResponse, AiRequestError, classifyHttpError
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySessionToken } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { IS_EARLY_ACCESS_FREE, FREE_LESSONS_LIMIT, FREE_GUEST_LESSONS_LIMIT } from '@/lib/config';
+import { FREE_GUEST_LESSONS_LIMIT } from '@/lib/config';
+import { getDbPool } from '@/lib/db';
+import { hasGuestDemoPassCookie } from '@/lib/attribution';
+import { getServerEarlyAccessFree, hasProStageServerAccess } from '@/lib/serverAccess';
 import { getLessonPhoneScenario, getPhoneLessonContract } from '@/data/phoneScenarios';
 import { DETAILED_LESSONS } from '@/data/lessonsData';
 import { buildPhonePrompt, normalizePhoneTurns, validatePhoneReply } from '@/lib/phoneConversation';
@@ -49,11 +52,12 @@ export async function POST(req: NextRequest) {
     const gender = body.userGender || 'male';
     const sessionCookie = req.cookies.get('ulpana_session')?.value;
     const session = sessionCookie ? await verifySessionToken(sessionCookie) : null;
-    if (!session && lessonNumber > FREE_GUEST_LESSONS_LIMIT) {
+    if (!session && lessonNumber > FREE_GUEST_LESSONS_LIMIT && !hasGuestDemoPassCookie(req, lessonNumber)) {
       throw new AiRequestError('Для этого урока войдите в аккаунт.', 401, 'auth_config', requestId);
     }
-    if (!IS_EARLY_ACCESS_FREE && (!session || session.subscriptionTier !== 'pro') && lessonNumber > FREE_LESSONS_LIMIT) {
-      throw new AiRequestError('Для этого урока требуется подписка PRO.', 403, 'auth_config', requestId);
+    const isEarlyAccessFree = await getServerEarlyAccessFree(getDbPool());
+    if (!hasProStageServerAccess(lessonNumber, session, isEarlyAccessFree) && !hasGuestDemoPassCookie(req, lessonNumber)) {
+      throw new AiRequestError('Для речевого тренажёра этого урока требуется подписка PRO.', 403, 'auth_config', requestId);
     }
     const identity = session?.id || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'guest';
     const limit = checkRateLimit(`ai_phone_${identity}`, { limit: 30, windowMs: 60 * 1000 });

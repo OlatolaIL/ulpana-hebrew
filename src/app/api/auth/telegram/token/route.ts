@@ -1,6 +1,7 @@
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { getDbPool, initDatabase } from '@/lib/db';
 import { createSessionToken } from '@/lib/auth';
+import { applyAuthAttributionFromCookies } from '@/lib/attribution';
 import {
   checkAuthConfiguration,
   createPollingSession,
@@ -84,6 +85,10 @@ export async function GET(req: NextRequest) {
 
     if (result.completed && result.userData) {
       const session = toUserSession(result.userData);
+      const attrRes = await applyAuthAttributionFromCookies(db, req, session.id);
+      if (attrRes.promoPending && !session.promoPending) {
+        session.promoPending = attrRes.promoPending;
+      }
       const sessionJwt = await createSessionToken(session);
 
       const response = NextResponse.json({

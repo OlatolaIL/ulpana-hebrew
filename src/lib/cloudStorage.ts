@@ -25,6 +25,14 @@ export function isCloudStorageConfigured(): boolean {
 }
 
 let s3ClientInstance: S3Client | null = null;
+let lastAudioBlobCleanupAt = 0;
+const AUDIO_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
+
+function getAudioBlobRetentionDays(): number {
+  const raw = Number(process.env.AUDIO_BLOB_RETENTION_DAYS || 30);
+  if (!Number.isFinite(raw) || raw < 1 || raw > 365) return 30;
+  return Math.floor(raw);
+}
 
 export function validateAudioKey(key: string): void {
   if (!/^audio\/[a-f0-9]{64}\/[a-f0-9-]{36}\.(webm|m4a|aac)$/.test(key)) {
@@ -117,6 +125,18 @@ export async function uploadAudioFile({ buffer, key, contentType = 'audio/webm' 
          ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, content_type = EXCLUDED.content_type`,
         [key, buffer, contentType]
       );
+      // Фоновая TTL-ротация старых аудиозаписей в PostgreSQL (защита от переполнения диска Neon)
+      const now = Date.now();
+      if (now - lastAudioBlobCleanupAt > AUDIO_CLEANUP_INTERVAL_MS) {
+        lastAudioBlobCleanupAt = now;
+        const retentionDays = getAudioBlobRetentionDays();
+        db.query(
+          `DELETE FROM ulpana_audio_blobs WHERE created_at < NOW() - ($1::int * INTERVAL '1 day')`,
+          [retentionDays]
+        ).catch((cleanupErr) => {
+          console.warn('[Storage] Audio TTL cleanup warning:', cleanupErr);
+        });
+      }
       return recordingUrl(key);
     } catch (dbErr) {
       console.error('[Storage] Database audio save error:', dbErr);

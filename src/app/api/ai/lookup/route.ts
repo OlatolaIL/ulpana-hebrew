@@ -203,7 +203,8 @@ ${sentenceTranscription ? `   - Русская транскрипция слов
                 temperature: 0.1,
               },
             }),
-          }
+          },
+          4500
         );
 
         if (geminiRes.ok) {
@@ -239,7 +240,7 @@ ${sentenceTranscription ? `   - Русская транскрипция слов
               response_format: { type: 'json_object' },
               temperature: 0.1,
             }),
-          });
+          }, 6000);
 
           if (groqRes.ok) {
             const data = await groqRes.json();

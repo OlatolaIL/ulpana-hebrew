@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { MessageSquare, Sparkles, Loader2 } from 'lucide-react';
+import { extractAttributionFromUrl, persistClientAttribution } from '@/lib/attribution';
 
 const STAGE_NUM_TO_TAB: Record<string, string> = {
   '1': 'theory',
@@ -32,19 +33,29 @@ export default function LessonDeepLinkPage() {
     const rawStage = searchParams.get('stage') || '5';
     const lessonId = rawId ? String(rawId) : '2';
     const stageTab = STAGE_NUM_TO_TAB[String(rawStage).toLowerCase()] || 'chat';
-    const promo = searchParams.get('promo') || searchParams.get('ref');
+    const attr = typeof window !== 'undefined' ? extractAttributionFromUrl(window.location.href) : { promo: null, utmSource: null, utmMedium: null, utmCampaign: null };
+    const promo = attr.promo || searchParams.get('promo') || searchParams.get('ref');
 
-    if (promo && typeof window !== 'undefined') {
-      try {
-        const cleanPromo = promo.trim().toUpperCase();
-        localStorage.setItem('ulpana_pending_promo', cleanPromo);
-        localStorage.setItem('ulpana_referral_source', cleanPromo);
-        localStorage.setItem('ulpana_promo_captured_at', Date.now().toString());
-      } catch {}
+    if (typeof window !== 'undefined') {
+      persistClientAttribution({ ...attr, promo: promo ? promo.trim().toUpperCase() : null });
+      if (promo) {
+        try {
+          const cleanPromo = promo.trim().toUpperCase();
+          localStorage.setItem('ulpana_pending_promo', cleanPromo);
+          localStorage.setItem('ulpana_referral_source', cleanPromo);
+          localStorage.setItem('ulpana_promo_captured_at', Date.now().toString());
+        } catch {}
+      }
     }
 
-    const targetUrl = promo
-      ? `/?promo=${encodeURIComponent(promo)}#lesson-${lessonId}/${stageTab}`
+    const fwd = new URLSearchParams();
+    if (promo) fwd.set('promo', promo);
+    if (attr.utmSource) fwd.set('utm_source', attr.utmSource);
+    if (attr.utmMedium) fwd.set('utm_medium', attr.utmMedium);
+    if (attr.utmCampaign) fwd.set('utm_campaign', attr.utmCampaign);
+    const qs = fwd.toString();
+    const targetUrl = qs
+      ? `/?${qs}#lesson-${lessonId}/${stageTab}`
       : `/#lesson-${lessonId}/${stageTab}`;
 
     window.location.replace(targetUrl);

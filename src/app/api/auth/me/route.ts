@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifySessionToken } from '@/lib/auth';
+import { verifySessionToken, createSessionToken } from '@/lib/auth';
 import { getDbPool, initDatabase } from '@/lib/db';
 import { isVipUser, VIP_EXPIRES_AT } from '@/lib/vipUsers';
-import { IS_EARLY_ACCESS_FREE } from '@/lib/config';
-import { resolvePromoBundle } from '@/lib/promoBundles';
+import { resolvePromoBundle, resolveStandardTrialPromoSeed } from '@/lib/promoBundles';
+import { getServerEarlyAccessFree } from '@/lib/serverAccess';
 
 export async function GET(req: NextRequest) {
   try {
@@ -32,7 +32,10 @@ export async function GET(req: NextRequest) {
       };
     }
 
+    let sessionCookieNeedsRefresh = false;
+
     if (db) {
+      const isEarlyAccessFree = await getServerEarlyAccessFree(db);
       const res = await db.query('SELECT * FROM ulpana_users WHERE id = $1', [session.id]);
       if (!res.rows.length) return NextResponse.json({ authenticated: false, user: null }, { status: 401 });
       if (res.rows.length > 0) {
@@ -45,12 +48,13 @@ export async function GET(req: NextRequest) {
         const expiresAt = row.subscription_expires_at ? Number(row.subscription_expires_at) : null;
         if (tier === 'pro' && expiresAt && Date.now() > expiresAt) {
           tier = 'free';
+          sessionCookieNeedsRefresh = true;
           await db.query(`UPDATE ulpana_users SET subscription_tier = 'free' WHERE id = $1`, [session.id]);
         }
 
         // Авто-активация промокода после окончания беты
         const promoPending: string | null = row.promo_pending ?? null;
-        if (!IS_EARLY_ACCESS_FREE && promoPending && tier !== 'pro') {
+        if (!isEarlyAccessFree && promoPending && tier !== 'pro') {
           const upperPending = promoPending.toUpperCase();
           let promoRes = await db.query(
             'SELECT p.*, b.name as bundle_name, b.unlocked_lessons as b_lessons, b.unlocked_decks as b_decks, b.unlocked_categories as b_categories FROM ulpana_promo_codes p LEFT JOIN ulpana_promo_bundles b ON b.id = p.bundle_id WHERE UPPER(p.code) = $1 AND p.is_active = true',
@@ -58,20 +62,37 @@ export async function GET(req: NextRequest) {
           );
           if (promoRes.rows.length === 0) {
             const resolvedBundle = resolvePromoBundle(upperPending);
-            if (resolvedBundle) {
-              const channel = upperPending.includes('TG') ? 'tg' : upperPending.includes('LATTE') || upperPending.includes('FB') ? 'fb' : 'other';
-              const postDesc = `Промокод с доступом: ${resolvedBundle.name}`;
+            const trialSeed = resolveStandardTrialPromoSeed(upperPending);
+            if (resolvedBundle || trialSeed) {
+              const channel =
+                trialSeed?.channel ||
+                (upperPending.includes('TG') ? 'tg' : upperPending.includes('LATTE') || upperPending.includes('FB') ? 'fb' : 'other');
+              const daysValid = trialSeed?.daysValid ?? 30;
+              const maxUses = trialSeed?.maxUses ?? 1000;
+              const postDesc = resolvedBundle
+                ? `Промокод с пакетом: ${resolvedBundle.name}`
+                : (trialSeed?.description || `Промокод ${upperPending} · ${daysValid} дней PRO`);
               await db.query(
                 `INSERT INTO ulpana_promo_codes (id, code, days_valid, max_uses, used_count, is_active, code_type, channel, description, bundle_id)
                  VALUES ($1, $2, $3, $4, 0, true, 'post', $5, $6, $7)
                  ON CONFLICT (code) DO UPDATE SET bundle_id = EXCLUDED.bundle_id`,
-                [`promo_${upperPending.toLowerCase()}_system`, upperPending, 30, 1000, channel, postDesc, resolvedBundle.id]
+                [`promo_${upperPending.toLowerCase()}_system`, upperPending, daysValid, maxUses, channel, postDesc, resolvedBundle ? resolvedBundle.id : null]
               );
               promoRes = await db.query(
                 'SELECT p.*, b.name as bundle_name, b.unlocked_lessons as b_lessons, b.unlocked_decks as b_decks, b.unlocked_categories as b_categories FROM ulpana_promo_codes p LEFT JOIN ulpana_promo_bundles b ON b.id = p.bundle_id WHERE UPPER(p.code) = $1 AND p.is_active = true',
                 [upperPending]
               );
             }
+          } else if (
+            promoRes.rows[0]?.id === `promo_${upperPending.toLowerCase()}_system` &&
+            promoRes.rows[0]?.bundle_id === 'bundle_all_free' &&
+            !resolvePromoBundle(upperPending)
+          ) {
+            await db.query('UPDATE ulpana_promo_codes SET bundle_id = NULL WHERE id = $1', [promoRes.rows[0].id]);
+            promoRes.rows[0].bundle_id = null;
+            promoRes.rows[0].b_lessons = [];
+            promoRes.rows[0].b_decks = [];
+            promoRes.rows[0].b_categories = [];
           }
           if (promoRes.rows.length > 0) {
             const promo = promoRes.rows[0];
@@ -100,6 +121,7 @@ export async function GET(req: NextRequest) {
                 [promo.id]
               );
               tier = 'pro';
+              sessionCookieNeedsRefresh = true;
             } else {
               // Лимит исчерпан — просто очищаем pending, чтобы не повторять
               await db.query(
@@ -163,12 +185,29 @@ export async function GET(req: NextRequest) {
       };
     }
 
-    return NextResponse.json({
+    if (session.subscriptionTier !== updatedSession.subscriptionTier || session.subscriptionExpiresAt !== updatedSession.subscriptionExpiresAt) {
+      sessionCookieNeedsRefresh = true;
+    }
+
+    const response = NextResponse.json({
       authenticated: true,
       user: updatedSession,
       gender,
       fontStyle,
     }, { headers: { 'Cache-Control': 'no-store' } });
+
+    if (sessionCookieNeedsRefresh) {
+      const refreshedJwt = await createSessionToken(updatedSession);
+      response.cookies.set('ulpana_session', refreshedJwt, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 30 * 24 * 60 * 60,
+        path: '/',
+      });
+    }
+
+    return response;
   } catch (error) {
     console.error('[API Auth Me] Error:', error);
     return NextResponse.json({ error: 'Не удалось проверить вход. Попробуйте снова.' }, { status: 503 });

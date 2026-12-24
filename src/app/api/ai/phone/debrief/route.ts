@@ -3,7 +3,10 @@ import { readAiJson, fetchAi, aiErrorResponse, textOnlyEvaluation, AiRequestErro
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySessionToken } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { IS_EARLY_ACCESS_FREE, FREE_LESSONS_LIMIT, FREE_GUEST_LESSONS_LIMIT } from '@/lib/config';
+import { FREE_GUEST_LESSONS_LIMIT } from '@/lib/config';
+import { getDbPool } from '@/lib/db';
+import { hasGuestDemoPassCookie } from '@/lib/attribution';
+import { getServerEarlyAccessFree, hasProStageServerAccess } from '@/lib/serverAccess';
 import { sanitizeRussianTranslation } from '@/lib/russianTranslation';
 import { PhoneDebriefReport, PhoneDebriefGrammarError, PhoneDebriefTurnReview } from '@/types';
 import { detectHebrewGrammarErrors, detectHebrewWordOrderErrors } from '@/lib/hebrewFeedback';
@@ -150,15 +153,16 @@ export async function POST(req: NextRequest) {
     // 1. Проверка авторизации: уроки с 3-го требуют бесплатной регистрации
     const sessionCookie = req.cookies.get('ulpana_session')?.value;
     const session = sessionCookie ? await verifySessionToken(sessionCookie) : null;
-    if (!session && lessonNumber > FREE_GUEST_LESSONS_LIMIT) {
+    if (!session && lessonNumber > FREE_GUEST_LESSONS_LIMIT && !hasGuestDemoPassCookie(req, lessonNumber)) {
       return NextResponse.json(
         textOnlyEvaluation({ error: 'Unauthorized: Требуется бесплатная регистрация для доступа к урокам с 3-го', requestId }),
         { status: 401, headers: { 'x-request-id': requestId } }
       );
     }
-    if (!IS_EARLY_ACCESS_FREE && (!session || session.subscriptionTier !== 'pro') && lessonNumber > FREE_LESSONS_LIMIT) {
+    const isEarlyAccessFree = await getServerEarlyAccessFree(getDbPool());
+    if (!hasProStageServerAccess(lessonNumber, session, isEarlyAccessFree) && !hasGuestDemoPassCookie(req, lessonNumber)) {
       return NextResponse.json(
-        textOnlyEvaluation({ error: 'Unauthorized: Требуется подписка PRO для уроков выше 30-го', requestId }),
+        textOnlyEvaluation({ error: 'Unauthorized: Для разбора звонка этого урока требуется подписка PRO', requestId }),
         { status: 403, headers: { 'x-request-id': requestId } }
       );
     }
@@ -316,7 +320,8 @@ ${(() => {
               contents: [{ role: 'user', parts: [{ text: `СТЕНОГРАММА ЗВОНКА:\n${transcriptFormatted}` }] }],
               generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
             }),
-          }
+          },
+          4500
         );
 
         console.log(JSON.stringify({
@@ -367,7 +372,7 @@ ${(() => {
               temperature: 0.3,
               max_tokens: 2000,
             }),
-          });
+          }, 10000);
 
           console.log(JSON.stringify({
             event: 'phone_debrief_attempt',

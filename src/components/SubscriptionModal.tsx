@@ -12,6 +12,7 @@ interface SubscriptionModalProps {
   userProfile: UserProfile;
   onPromoActivated: (updatedSession: UserSession) => void;
   onOpenAuth: () => void;
+  isEarlyAccessFree?: boolean;
 }
 
 export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
@@ -20,6 +21,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   userProfile,
   onPromoActivated,
   onOpenAuth,
+  isEarlyAccessFree,
 }) => {
   const [promoCode, setPromoCode] = useState('');
   const [savedPromo, setSavedPromo] = useState<string | null>(null);
@@ -106,7 +108,9 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
   if (!isOpen) return null;
 
-  if (IS_EARLY_ACCESS_FREE) {
+  const effectiveBetaFree = isEarlyAccessFree !== undefined ? isEarlyAccessFree : IS_EARLY_ACCESS_FREE;
+
+  if (effectiveBetaFree) {
     return (
       <div role="dialog" aria-modal="true" aria-labelledby="beta-access-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
         <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-5">

@@ -978,7 +978,8 @@ ${detectedGrammar.length > 0 ? `ПРЕДВАРИТЕЛЬНЫЙ ДЕТЕКТОР 
                   temperature: 0.2,
                 },
               }),
-            }
+            },
+            4500
           );
 
           if (geminiRes.ok) {
@@ -1015,7 +1016,7 @@ ${detectedGrammar.length > 0 ? `ПРЕДВАРИТЕЛЬНЫЙ ДЕТЕКТОР 
               temperature: 0.2,
               response_format: { type: 'json_object' },
             }),
-          });
+          }, 10000);
 
           if (res.ok) {
             const data = await res.json();

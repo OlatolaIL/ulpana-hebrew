@@ -13,6 +13,7 @@ import {
   LogIn,
   Send,
   ExternalLink,
+  Phone,
 } from 'lucide-react';
 import { LESSONS_CATALOG } from '@/data/lessonsData';
 import { Level, UserProfile } from '@/types';
@@ -25,13 +26,13 @@ import {
 } from '@/lib/accessPolicy';
 import { TierBadge } from './TierBadge';
 import { useBannerCooldown } from '@/lib/useBannerCooldown';
-import { LESSON_STAGES_ORDER } from '@/lib/storage';
+import { LESSON_STAGES_ORDER, LessonStageTab } from '@/lib/storage';
 
 const TOTAL_STAGES = LESSON_STAGES_ORDER.length;
 
 interface CourseMapProps {
   userProfile: UserProfile;
-  onSelectLesson: (lessonId: number) => void;
+  onSelectLesson: (lessonId: number, tab?: LessonStageTab) => void;
   onRequirePro?: (lessonId: number) => void;
   onRequireAuth?: (lessonId: number) => void;
   onRequireChannel?: (lessonId: number) => void;
@@ -202,6 +203,42 @@ export const CourseMap: React.FC<CourseMapProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* 0. Продающий стартовый блок для нового гостя: мгновенная проба AI-звонка без регистрации */}
+      {!isLoggedIn && completedCount === 0 && currentCompletedTabs === 0 && (
+        <div className="rounded-2xl bg-zinc-900 dark:bg-zinc-900 text-white p-4 sm:p-5 border border-amber-500/30 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1.5 max-w-xl">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>Тренажёр живой речи в Израиле • Без регистрации</span>
+            </div>
+            <h1 className="text-base sm:text-lg font-extrabold text-white leading-snug">
+              Боитесь отвечать на звонки курьера, банка или поликлиники на иврите?
+            </h1>
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Отработайте реальный телефонный разговор голосом с ИИ-собеседником за 30 секунд и получите мгновенный разбор ошибок.
+            </p>
+          </div>
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onSelectLesson(1, 'phone')}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-xs shadow-sm transition cursor-pointer"
+            >
+              <Phone className="w-4 h-4" />
+              <span>Попробовать AI-звонок</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectLesson(1, 'theory')}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 font-semibold text-xs transition cursor-pointer"
+            >
+              <span>Урок 1 с нуля</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 1. Единый компактный Hero-виджет: Текущий урок и прогресс курса */}
       <div
         onClick={() => {

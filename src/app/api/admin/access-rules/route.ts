@@ -3,6 +3,7 @@ import { verifyAdminRequest } from '@/lib/adminAuth';
 import { getDbPool, initDatabase } from '@/lib/db';
 import { IS_EARLY_ACCESS_FREE } from '@/lib/config';
 import { AccessRequirement, getDefaultLessonRequirement } from '@/lib/accessPolicy';
+import { invalidateServerEarlyAccessCache } from '@/lib/serverAccess';
 
 const VALID_REQUIREMENTS: AccessRequirement[] = [
   'always_free',
@@ -102,6 +103,7 @@ export async function POST(req: NextRequest) {
     );
 
     const updatedAt = res.rows[0]?.updated_at;
+    invalidateServerEarlyAccessCache();
 
     return NextResponse.json({
       ok: true,

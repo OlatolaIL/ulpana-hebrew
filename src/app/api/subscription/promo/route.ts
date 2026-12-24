@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifySessionToken, createSessionToken } from '@/lib/auth';
 import { getDbPool } from '@/lib/db';
 import { UserSession } from '@/types';
-import { IS_EARLY_ACCESS_FREE } from '@/lib/config';
-import { resolvePromoBundle } from '@/lib/promoBundles';
+import { resolvePromoBundle, resolveStandardTrialPromoSeed } from '@/lib/promoBundles';
+import { getServerEarlyAccessFree } from '@/lib/serverAccess';
 
 export async function POST(req: NextRequest) {
   try {
@@ -44,23 +44,42 @@ export async function POST(req: NextRequest) {
       [normalizedCode]
     );
 
-    // Авто-инициализация системного или бандлового промокода при первом обращении (без хардкода строк)
+    // Авто-инициализация системного триального или бандлового промокода при первом обращении
     if (promoRes.rows.length === 0) {
       const resolvedBundle = resolvePromoBundle(normalizedCode);
-      if (resolvedBundle) {
-        const channel = normalizedCode.includes('TG') ? 'tg' : normalizedCode.includes('LATTE') || normalizedCode.includes('FB') ? 'fb' : 'other';
-        const postDesc = `Промокод с доступом: ${resolvedBundle.name}`;
+      const trialSeed = resolveStandardTrialPromoSeed(normalizedCode);
+      if (resolvedBundle || trialSeed) {
+        const channel =
+          trialSeed?.channel ||
+          (normalizedCode.includes('TG') ? 'tg' : normalizedCode.includes('LATTE') || normalizedCode.includes('FB') ? 'fb' : 'other');
+        const daysValid = trialSeed?.daysValid ?? 30;
+        const maxUses = trialSeed?.maxUses ?? 1000;
+        const postDesc = resolvedBundle
+          ? `Промокод с пакетом: ${resolvedBundle.name}`
+          : (trialSeed?.description || `Промокод ${normalizedCode} · ${daysValid} дней PRO`);
         await db.query(
           `INSERT INTO ulpana_promo_codes (id, code, days_valid, max_uses, used_count, is_active, code_type, channel, description, bundle_id)
            VALUES ($1, $2, $3, $4, 0, true, 'post', $5, $6, $7)
            ON CONFLICT (code) DO UPDATE SET bundle_id = EXCLUDED.bundle_id`,
-          [`promo_${normalizedCode.toLowerCase()}_system`, normalizedCode, 30, 1000, channel, postDesc, resolvedBundle.id]
+          [`promo_${normalizedCode.toLowerCase()}_system`, normalizedCode, daysValid, maxUses, channel, postDesc, resolvedBundle ? resolvedBundle.id : null]
         );
         promoRes = await db.query(
           'SELECT p.*, b.name as bundle_name, b.unlocked_lessons as b_lessons, b.unlocked_decks as b_decks, b.unlocked_categories as b_categories FROM ulpana_promo_codes p LEFT JOIN ulpana_promo_bundles b ON b.id = p.bundle_id WHERE UPPER(p.code) = $1 AND p.is_active = true',
           [normalizedCode]
         );
       }
+    } else if (
+      promoRes.rows[0]?.id === `promo_${normalizedCode.toLowerCase()}_system` &&
+      promoRes.rows[0]?.bundle_id === 'bundle_all_free' &&
+      !resolvePromoBundle(normalizedCode)
+    ) {
+      // Авто-исправление ранее ошибочно засеянных системных промокодов трафика с вечным bundle_all_free
+      await db.query('UPDATE ulpana_promo_codes SET bundle_id = NULL WHERE id = $1', [promoRes.rows[0].id]);
+      promoRes.rows[0].bundle_id = null;
+      promoRes.rows[0].bundle_name = null;
+      promoRes.rows[0].b_lessons = [];
+      promoRes.rows[0].b_decks = [];
+      promoRes.rows[0].b_categories = [];
     }
 
     if (promoRes.rows.length === 0) {
@@ -86,8 +105,9 @@ export async function POST(req: NextRequest) {
       ...(promo.b_lessons || []),
     ]));
 
-    // Режим беты: сохраняем код за пользователем и сразу начисляем постоянные права
-    if (IS_EARLY_ACCESS_FREE) {
+    // Режим беты (из единого источника БД / config): сохраняем код за пользователем, не запуская счётчик дней раньше времени
+    const isEarlyAccessFree = await getServerEarlyAccessFree(db);
+    if (isEarlyAccessFree) {
       await db.query(
         `UPDATE ulpana_users 
          SET promo_pending = $1, 

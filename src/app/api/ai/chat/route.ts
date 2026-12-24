@@ -6,7 +6,10 @@ import { verifySessionToken } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { stripNikkud } from '@/lib/transcription';
 import { DialogueStep, DialogueWord } from '@/types';
-import { IS_EARLY_ACCESS_FREE, FREE_LESSONS_LIMIT, FREE_GUEST_LESSONS_LIMIT } from '@/lib/config';
+import { FREE_GUEST_LESSONS_LIMIT } from '@/lib/config';
+import { getDbPool } from '@/lib/db';
+import { hasGuestDemoPassCookie } from '@/lib/attribution';
+import { getServerEarlyAccessFree, hasProStageServerAccess } from '@/lib/serverAccess';
 
 interface ChatRequestBody {
   messages: Array<{ role: 'user' | 'assistant'; content: string; hebrew?: string }>;
@@ -198,15 +201,16 @@ export async function POST(req: NextRequest) {
     // 1. Проверка авторизации: уроки с 3-го требуют бесплатной регистрации
     const sessionCookie = req.cookies.get('ulpana_session')?.value;
     const session = sessionCookie ? await verifySessionToken(sessionCookie) : null;
-    if (!session && lessonNumber > FREE_GUEST_LESSONS_LIMIT) {
+    if (!session && lessonNumber > FREE_GUEST_LESSONS_LIMIT && !hasGuestDemoPassCookie(req, lessonNumber)) {
       return NextResponse.json(
         { error: 'Unauthorized: Требуется бесплатная регистрация для доступа к урокам с 3-го' },
         { status: 401 }
       );
     }
-    if (!IS_EARLY_ACCESS_FREE && (!session || session.subscriptionTier !== 'pro') && lessonNumber > FREE_LESSONS_LIMIT) {
+    const isEarlyAccessFree = await getServerEarlyAccessFree(getDbPool());
+    if (!hasProStageServerAccess(lessonNumber, session, isEarlyAccessFree) && !hasGuestDemoPassCookie(req, lessonNumber)) {
       return NextResponse.json(
-        { error: 'Unauthorized: Требуется подписка PRO для уроков выше 30-го' },
+        { error: 'Unauthorized: Для ИИ-диалога этого урока требуется подписка PRO' },
         { status: 403 }
       );
     }
@@ -525,7 +529,8 @@ ${goals.map((g, idx) => `${idx + 1}. Ученик должен: ${g}`).join('\n'
                 temperature: 0.4,
               },
             }),
-          }
+          },
+          4500
         );
 
         if (geminiRes.ok) {
@@ -565,7 +570,7 @@ ${goals.map((g, idx) => `${idx + 1}. Ученик должен: ${g}`).join('\n'
               temperature: 0.4,
               max_tokens: 2500,
             }),
-          });
+          }, 8000);
 
           if (groqResponse.ok) {
             const data = await groqResponse.json();

@@ -11,14 +11,22 @@ function positiveLimit(name: string, fallback: number): number {
 }
 
 /** Shared across application instances; all reservations succeed or roll back together. */
-export async function consumeAiBudget(db: Pool, identity: string, registered: boolean): Promise<void> {
+export async function consumeAiBudget(
+  db: Pool,
+  identity: string,
+  registered: boolean,
+  isPro: boolean = false
+): Promise<void> {
   const now = Date.now();
   const minute = new Date(Math.floor(now / 60000) * 60000);
   const day = new Date(new Date(now).toISOString().slice(0, 10));
+  const perIdentityDailyLimit = isPro
+    ? positiveLimit('AI_DAILY_PRO_LIMIT', 1000)
+    : positiveLimit(registered ? 'AI_DAILY_USER_LIMIT' : 'AI_DAILY_GUEST_LIMIT', registered ? 250 : 45);
   const reservations = [
-    { scope: 'global:day', start: day, limit: positiveLimit('AI_DAILY_GLOBAL_LIMIT', 2000), ttl: 172800000 },
-    { scope: `identity:${identity}:day`, start: day, limit: positiveLimit(registered ? 'AI_DAILY_USER_LIMIT' : 'AI_DAILY_GUEST_LIMIT', registered ? 200 : 30), ttl: 172800000 },
-    { scope: `identity:${identity}:minute`, start: minute, limit: positiveLimit('AI_MINUTE_LIMIT', 40), ttl: 3600000 },
+    { scope: 'global:day', start: day, limit: positiveLimit('AI_DAILY_GLOBAL_LIMIT', 15000), ttl: 172800000 },
+    { scope: `identity:${identity}:day`, start: day, limit: perIdentityDailyLimit, ttl: 172800000 },
+    { scope: `identity:${identity}:minute`, start: minute, limit: positiveLimit('AI_MINUTE_LIMIT', isPro ? 60 : 40), ttl: 3600000 },
   ];
   const client = await db.connect();
   try {

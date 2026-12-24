@@ -14,10 +14,17 @@ export const FREE_LESSONS_LIMIT = 30;
 export const FREE_GUEST_LESSONS_LIMIT = 2;
 
 /**
- * Проверка, требуется ли бесплатная регистрация для доступа к уроку
+ * Проверка, требуется ли бесплатная регистрация для доступа к уроку.
+ * Если гость пришёл по прямой демо-ссылке на конкретный урок (demoLessonId), этот 1 урок открыт без стены входа.
  */
-export function isLessonAuthRequired(lessonId: number, isLoggedIn: boolean): boolean {
-  return lessonId > FREE_GUEST_LESSONS_LIMIT && !isLoggedIn;
+export function isLessonAuthRequired(
+  lessonId: number,
+  isLoggedIn: boolean,
+  demoLessonId?: number | null
+): boolean {
+  if (isLoggedIn) return false;
+  if (demoLessonId && lessonId === demoLessonId) return false;
+  return lessonId > FREE_GUEST_LESSONS_LIMIT;
 }
 
 /**

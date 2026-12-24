@@ -38,6 +38,7 @@ const ALL_DECKS = [...THEMATIC_DECKS, ...PROFESSIONAL_DECKS];
 import { isVipUser, VIP_EXPIRES_AT, applyVipProfileEnhancements } from '@/lib/vipUsers';
 import { useModalHistory } from '@/lib/useHistoryState';
 import { isLessonLockedForUser, isLessonAuthRequired } from '@/lib/config';
+import { extractAttributionFromUrl, persistClientAttribution } from '@/lib/attribution';
 import { ChannelSubscribeModal } from '@/components/ChannelSubscribeModal';
 import {
   AccessRequirement,
@@ -104,7 +105,15 @@ export default function Home() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [pendingLessonId, setPendingLessonId] = useState<number | null>(null);
+  const [pendingLessonTab, setPendingLessonTab] = useState<LessonStageTab | null>(null);
   const [pendingDeckId, setPendingDeckId] = useState<string | null>(null);
+  const [guestDemoLessonId, setGuestDemoLessonId] = useState<number | null>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = Number(sessionStorage.getItem('ulpana_guest_demo_lesson') || 0);
+      return Number.isInteger(saved) && saved >= 1 && saved <= 100 ? saved : null;
+    }
+    return null;
+  });
   const [activeDeckId, setActiveDeckId] = useState<string | null>(null);
   const [authModalReason, setAuthModalReason] = useState<AuthModalReason | null>(null);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
@@ -138,6 +147,7 @@ export default function Home() {
     setIsAuthModalOpen(false);
     setAuthModalReason(null);
     setPendingLessonId(null);
+    setPendingLessonTab(null);
     setPendingDeckId(null);
   }, 'auth-modal');
   useModalHistory(isSubscriptionModalOpen, () => setIsSubscriptionModalOpen(false), 'subscription-modal');
@@ -217,20 +227,17 @@ export default function Home() {
 
       const userProf = verifiedProfile;
       if (!isNaN(num) && num >= 1 && num <= 100) {
-        if (isLessonAuthRequired(num, Boolean(userProf.isLoggedIn))) {
-          setPendingLessonId(num);
-          setAuthModalReason({
-            lessonId: num,
-            title: `Урок ${num} доступен после бесплатной регистрации`,
-            description: `Уроки 1 и 2 открыты всем гостям. Чтобы перейти к уроку ${num} и сохранять прогресс — войдите бесплатно в 1 клик.`,
-          });
-          setIsAuthModalOpen(true);
-          initialView = 'map';
-        } else {
-          initialView = 'lesson';
-          initialLessonId = num;
-          initialTab = requestedTab || getFirstIncompleteLessonTab(num, userProf);
+        if (!userProf.isLoggedIn && num > 2) {
+          // Гость пришёл по прямой ссылке (из Reels/Shorts/TikTok) на конкретный урок — открываем 1 демо-урок без холодной стены входа
+          setGuestDemoLessonId(num);
+          try {
+            sessionStorage.setItem('ulpana_guest_demo_lesson', String(num));
+          } catch {}
+          document.cookie = `ulpana_demo_lesson=${num}; Max-Age=3600; Path=/; SameSite=Lax`;
         }
+        initialView = 'lesson';
+        initialLessonId = num;
+        initialTab = requestedTab || getFirstIncompleteLessonTab(num, userProf);
       }
     } else if (initialHash.startsWith('#flashcards')) {
       const qIndex = initialHash.indexOf('?');
@@ -368,28 +375,33 @@ export default function Home() {
         const loginToken = url.searchParams.get('login_token');
         const initData = getTelegramInitData();
 
-        // Захват промокода или реферального источника из URL (?promo=FB или ?ref=FB или в hash)
+        // Захват промокода и UTM-источника из URL (?promo=FB, ?utm_source=... или внутри #hash?...)
+        const parsedAttr = extractAttributionFromUrl(window.location.href);
         let hashPromo = '';
-        if (url.hash && url.hash.includes('?')) {
+        const hasHashQuery = Boolean(url.hash && url.hash.includes('?'));
+        if (hasHashQuery) {
           try {
             const hashSearch = new URLSearchParams(url.hash.split('?')[1]);
             hashPromo = (hashSearch.get('promo') || hashSearch.get('ref'))?.trim().toUpperCase() || '';
           } catch {}
         }
-        const promoParam = (url.searchParams.get('promo') || url.searchParams.get('ref') || hashPromo)?.trim().toUpperCase();
-        if (promoParam) {
-          try {
-            localStorage.setItem('ulpana_pending_promo', promoParam);
-            localStorage.setItem('ulpana_referral_source', promoParam);
-            localStorage.setItem('ulpana_promo_captured_at', Date.now().toString());
-          } catch {}
-          // Cookie-мост: дублируем промокод в cookie, доступную серверу при auth-запросе.
-          // httpOnly: false — клиент должен уметь удалить cookie после активации (R-16).
-          document.cookie = `ulpana_promo_ref=${encodeURIComponent(promoParam)}; Max-Age=604800; Path=/; SameSite=Lax`;
-          setCapturedPromoToast(promoParam);
+        const promoParam = parsedAttr.promo || (url.searchParams.get('promo') || url.searchParams.get('ref') || hashPromo)?.trim().toUpperCase();
+        if (promoParam || parsedAttr.utmSource || parsedAttr.utmMedium || parsedAttr.utmCampaign) {
+          persistClientAttribution({ ...parsedAttr, promo: promoParam || null });
+          if (promoParam) {
+            try {
+              localStorage.setItem('ulpana_pending_promo', promoParam);
+              localStorage.setItem('ulpana_referral_source', promoParam);
+              localStorage.setItem('ulpana_promo_captured_at', Date.now().toString());
+            } catch {}
+            setCapturedPromoToast(promoParam);
+          }
           url.searchParams.delete('promo');
           url.searchParams.delete('ref');
-          if (hashPromo && url.hash.includes('?')) {
+          url.searchParams.delete('utm_source');
+          url.searchParams.delete('utm_medium');
+          url.searchParams.delete('utm_campaign');
+          if (hasHashQuery) {
             url.hash = url.hash.split('?')[0];
           }
           window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '') + url.hash);
@@ -903,9 +915,11 @@ export default function Home() {
 
   const isPro = profile.subscriptionTier === 'pro' || profile.subscriptionTier === 'admin';
 
-  const handleRequireAuth = (lessonId?: number) => {
+  const handleRequireAuth = (lessonId?: number, targetTab?: LessonStageTab) => {
+    setCapturedPromoToast(null);
     if (lessonId) {
       setPendingLessonId(lessonId);
+      setPendingLessonTab(targetTab || null);
       setPendingDeckId(null);
       setAuthModalReason({
         lessonId,
@@ -914,6 +928,7 @@ export default function Home() {
       });
     } else {
       setPendingLessonId(null);
+      setPendingLessonTab(null);
       setPendingDeckId(null);
       setAuthModalReason(null);
     }
@@ -941,9 +956,9 @@ export default function Home() {
       isChannelSubscriber: Boolean(profile.isChannelSubscriber),
     });
 
-    if (!access.allowed) {
+    if (!access.allowed && !(access.reason === 'require_auth' && guestDemoLessonId === id)) {
       if (access.reason === 'require_auth') {
-        handleRequireAuth(id);
+        handleRequireAuth(id, tab);
         return;
       }
       if (access.reason === 'require_channel') {
@@ -1042,13 +1057,15 @@ export default function Home() {
     saveUserProfile(updated);
     if (updated.cloudSyncPending && updated.cloudRevision !== undefined) void syncToCloud(updated);
 
-    // Если перед авторизацией был выбран урок 3+ — сразу открываем его
+    // Если перед авторизацией был выбран урок 3+ или вкладка (например phone) — сразу открываем именно её
     if (pendingLessonId) {
       const targetId = pendingLessonId;
+      const explicitTab = pendingLessonTab;
       setPendingLessonId(null);
+      setPendingLessonTab(null);
       setPendingDeckId(null);
       setAuthModalReason(null);
-      const targetTab = getFirstIncompleteLessonTab(targetId, updated);
+      const targetTab = explicitTab || getFirstIncompleteLessonTab(targetId, updated);
       navigateTo('lesson', { lessonId: targetId, tab: targetTab });
     } else if (pendingDeckId) {
       const targetDeckId = pendingDeckId;
@@ -1183,9 +1200,12 @@ export default function Home() {
             lessonId={activeLessonId}
             initialTab={lessonInitialTab}
             userProfile={profile}
+            demoLessonId={guestDemoLessonId}
+            isEarlyAccessFree={isEarlyAccessFreeStatus}
             onBack={handleCloseLesson}
             onSelectLesson={(id) => handleSelectLesson(id, 'theory')}
-            onOpenAuth={() => handleRequireAuth(activeLessonId)}
+            onOpenAuth={(tab) => handleRequireAuth(activeLessonId, tab || lessonInitialTab)}
+            onOpenSubscription={() => setIsSubscriptionModalOpen(true)}
             onStartFlashcards={(words, lessonId) =>
               handleStartFlashcards(
                 words,
@@ -1284,6 +1304,7 @@ export default function Home() {
           setIsAuthModalOpen(false);
           setAuthModalReason(null);
           setPendingLessonId(null);
+          setPendingLessonTab(null);
           setPendingDeckId(null);
         }}
         onLoginSuccess={handleLoginSuccess}
@@ -1297,6 +1318,7 @@ export default function Home() {
         userProfile={profile}
         onPromoActivated={handlePromoActivated}
         onOpenAuth={() => setIsAuthModalOpen(true)}
+        isEarlyAccessFree={isEarlyAccessFreeStatus}
       />
 
       {/* Модалка проверки подписки на Telegram-канал @ulpana_il */}
@@ -1354,8 +1376,8 @@ export default function Home() {
         activeSection={currentView}
       />
 
-      {/* Модальное окно подтверждения промокода с предложением быстрой регистрации */}
-      {capturedPromoToast && (
+      {/* Модальное окно подтверждения промокода с предложением быстрой регистрации (без двойного наложения поверх AuthModal) */}
+      {capturedPromoToast && !isAuthModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1424,6 +1446,10 @@ export default function Home() {
                     onClick={() => {
                       const promo = capturedPromoToast;
                       setCapturedPromoToast(null);
+                      if (currentView === 'lesson') {
+                        setPendingLessonId(activeLessonId);
+                        setPendingLessonTab(lessonInitialTab);
+                      }
                       setAuthModalReason({
                         title: `Активация промокода «${promo}»`,
                         description: 'Войдите через Google или Telegram в 1 клик, чтобы привязать бесплатный PRO-доступ на 30 дней к вашему профилю и сохранить прогресс уроков.',

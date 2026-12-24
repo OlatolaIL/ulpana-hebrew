@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdminRequest } from '@/lib/adminAuth';
-import { geminiApiKeys, groqModels } from '@/lib/aiModels';
+import { geminiApiKeys, geminiModels, groqModels } from '@/lib/aiModels';
 import fs from 'fs';
 import path from 'path';
 
@@ -130,14 +130,22 @@ export async function GET(req: NextRequest) {
             message: `Ошибка Groq API (${groqRes.status}): ${groqData.error?.message || 'Ошибка авторизации'}`,
           };
         } else {
-          const models = groqModels('chat');
+          const models = Array.from(new Set([...groqModels('chat'), ...groqModels('essay'), 'whisper-large-v3']));
+          const availableIds = new Set(
+            Array.isArray(groqData.data) ? groqData.data.map((m: { id?: string }) => m.id).filter(Boolean) : []
+          );
+          const missingModels = models.filter((m) => !availableIds.has(m));
           groqHealth = {
-            status: 'ok',
+            status: missingModels.length > 0 ? 'warning' : 'ok',
             latencyMs: Date.now() - t0,
-            message: `Groq API активен. Модели: ${models.join(', ')}`,
+            message:
+              missingModels.length > 0
+                ? `Groq API доступен, но модели отсутствуют в каталоге: ${missingModels.join(', ')}`
+                : `Groq API активен. Проверены модели: ${models.join(', ')}`,
             details: {
               configuredModels: models,
-              totalAvailableModels: Array.isArray(groqData.data) ? groqData.data.length : 0,
+              missingModels,
+              totalAvailableModels: availableIds.size,
             },
           };
         }
@@ -164,8 +172,11 @@ export async function GET(req: NextRequest) {
       const primaryKey = geminiKeys[0];
       try {
         const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models?key=${primaryKey}`,
-          { signal: AbortSignal.timeout(4000) }
+          'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',
+          {
+            headers: { 'x-goog-api-key': primaryKey },
+            signal: AbortSignal.timeout(4000),
+          }
         );
         const geminiData = await geminiRes.json();
 
@@ -176,13 +187,25 @@ export async function GET(req: NextRequest) {
             message: `Ошибка Gemini API (${geminiRes.status}): ${geminiData.error?.message || 'Ошибка ключа'}`,
           };
         } else {
+          const catalogNames = new Set(
+            Array.isArray(geminiData.models)
+              ? geminiData.models.map((m: { name?: string }) => String(m.name || '').replace(/^models\//, ''))
+              : []
+          );
+          const configured = Array.from(new Set([...geminiModels('chat'), ...geminiModels('essay')]));
+          const missing = configured.filter((m) => !catalogNames.has(m));
           geminiHealth = {
-            status: 'ok',
+            status: missing.length > 0 ? 'warning' : 'ok',
             latencyMs: Date.now() - t0,
-            message: `Gemini API активен (ключей в пуле: ${geminiKeys.length})`,
+            message:
+              missing.length > 0
+                ? `Gemini API: не найдены в каталоге модели ${missing.join(', ')}`
+                : `Gemini API активен (ключей в пуле: ${geminiKeys.length}, модели: ${configured.join(', ')})`,
             details: {
               keysInPool: geminiKeys.length,
-              availableModels: Array.isArray(geminiData.models) ? geminiData.models.length : 0,
+              configuredModels: configured,
+              missingModels: missing,
+              availableModels: catalogNames.size,
             },
           };
         }
