@@ -354,28 +354,42 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
     return fresh;
   }, []);
 
-  // Запрос нейро-аудио сегмента с Hetzner (для сегментов, не предсинтезированных inline)
-  const fetchSegmentTtsBase64 = useCallback(
-    async (seg: SpeechSegment): Promise<string | null> => {
-      if (seg.audioBase64) return seg.audioBase64;
+  // Запрос живого голоса Gemini TTS (Orus ♂) через американский узел Vercel (/api/admin/tutor/tts, iad1)
+  const fetchSegmentAudioObjectUrl = useCallback(
+    async (seg: SpeechSegment, slotIndex: number): Promise<string | null> => {
+      if (seg.audioBase64) {
+        try {
+          const binary = atob(seg.audioBase64);
+          const bytes = new Uint8Array(binary.length);
+          for (let k = 0; k < binary.length; k++) {
+            bytes[k] = binary.charCodeAt(k);
+          }
+          const blob = new Blob([bytes], { type: seg.audioMime || 'audio/wav' });
+          return URL.createObjectURL(blob);
+        } catch {
+          return null;
+        }
+      }
+
       try {
-        const creds = await ensureBridgeCredentials();
-        const res = await fetch(`${creds.bridgeUrl}/tts`, {
+        const res = await fetch('/api/admin/tutor/tts', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${creds.token}`,
-          },
-          body: JSON.stringify({ lang: seg.lang, text: seg.text }),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: seg.text,
+            slot: slotIndex,
+            voice: 'Orus',
+          }),
         });
         if (!res.ok) return null;
-        const data = await res.json();
-        return data.ok && data.audioBase64 ? (data.audioBase64 as string) : null;
+        const wavBlob = await res.blob();
+        if (!wavBlob || wavBlob.size <= 44) return null;
+        return URL.createObjectURL(wavBlob);
       } catch {
         return null;
       }
     },
-    [ensureBridgeCredentials]
+    []
   );
 
   // Воспроизведение одного MP3 URL или Base64 через разблокированный persistentAudioRef
@@ -461,10 +475,29 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       setPhaseSync('speaking');
       consecutiveBargeFramesRef.current = 0;
 
-      // Запускаем фоновый префетч нейро-TTS для сегментов без inline audioBase64
-      const prefetchPromises: Array<Promise<string | null>> = segments.map((seg, idx) => {
-        if (seg.audioBase64) return Promise.resolve(seg.audioBase64);
-        // Проверяем студийное аудио сленга/слов (R-24) — для них серверный TTS не нужен
+      // Группируем сегменты в компактные естественные фразы (первая фраза короткая для быстрого старта ~2.5с,
+      // остальные объединяем до ~180 символов, чтобы голос Gemini Orus звучал слитно и без лишних пауз между русским и ивритом!)
+      const groupedSegments: SpeechSegment[] = [];
+      for (const seg of segments) {
+        const txt = (seg.text || '').trim();
+        if (!txt) continue;
+        if (seg.audioBase64 || groupedSegments.length === 0) {
+          groupedSegments.push({ ...seg, text: txt });
+        } else {
+          const prev = groupedSegments[groupedSegments.length - 1];
+          // Первый сегмент оставляем коротким (<= 85 символов) для мгновенного отклика, последующие склеиваем в живую билингвальную речь
+          const maxLen = groupedSegments.length === 1 ? 85 : 220;
+          if (!prev.audioBase64 && prev.text.length + txt.length + 1 <= maxLen) {
+            prev.text = `${prev.text} ${txt}`;
+            if (prev.lang !== seg.lang) prev.lang = 'bilingual';
+          } else {
+            groupedSegments.push({ ...seg, text: txt });
+          }
+        }
+      }
+
+      // Параллельный префетч живого голоса Gemini Orus на разных ключах (slot = idx)
+      const prefetchPromises: Array<Promise<string | null>> = groupedSegments.map((seg, idx) => {
         if (seg.lang === 'he') {
           const clean = stripNikkud(seg.text).trim();
           const studioHit = !clean.includes(' ')
@@ -472,21 +505,24 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
             : getCuratedSentenceAudio(seg.text, 'male');
           if (studioHit) return Promise.resolve(null);
         }
-        // Слегка разносим старт запросов (idx * 80мс), чтобы не упираться в лимит сокетов
-        return new Promise<string | null>((res) => {
-          setTimeout(() => {
-            if (playbackEpochRef.current !== epoch) {
-              res(null);
-              return;
-            }
-            fetchSegmentTtsBase64(seg).then(res);
-          }, idx * 80);
-        });
+        return fetchSegmentAudioObjectUrl(seg, idx);
       });
 
-      for (let i = 0; i < segments.length; i++) {
-        if (playbackEpochRef.current !== epoch) return;
-        const seg = segments[i];
+      for (let i = 0; i < groupedSegments.length; i++) {
+        if (playbackEpochRef.current !== epoch) {
+          // Освобождаем неиспользованные ObjectURL при перебивании
+          prefetchPromises.forEach((p) =>
+            p.then((u) => {
+              if (u) {
+                try {
+                  URL.revokeObjectURL(u);
+                } catch {}
+              }
+            })
+          );
+          return;
+        }
+        const seg = groupedSegments[i];
         setActiveCaption(seg.text);
 
         // В живом диалоге с учителем используем естественную разговорную скорость tutorSpeed (по умолчанию 1.0x)
@@ -505,35 +541,28 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           }
         }
 
-        // 2. Нейро-голос учителя с Hetzner (AvriNeural / DmitryNeural)
+        // 2. Живой студийный голос Gemini TTS (Orus ♂)
         if (!playedOk && playbackEpochRef.current === epoch) {
-          const b64 = await prefetchPromises[i];
-          if (b64 && playbackEpochRef.current === epoch) {
+          const objUrl = await prefetchPromises[i];
+          if (objUrl && playbackEpochRef.current === epoch) {
+            playedOk = await playUrlOnPersistentAudio(objUrl, userRate, epoch, true);
+          } else if (objUrl) {
             try {
-              const binary = atob(b64);
-              const bytes = new Uint8Array(binary.length);
-              for (let k = 0; k < binary.length; k++) {
-                bytes[k] = binary.charCodeAt(k);
-              }
-              const blob = new Blob([bytes], { type: seg.audioMime || 'audio/mpeg' });
-              const objUrl = URL.createObjectURL(blob);
-              playedOk = await playUrlOnPersistentAudio(objUrl, userRate, epoch, true);
-            } catch {
-              playedOk = false;
-            }
+              URL.revokeObjectURL(objUrl);
+            } catch {}
           }
         }
 
-        // 3. Надёжный браузерный фолбэк с соблюдением R-17 (speechRate + male teacher gender)
+        // 3. Надёжный браузерный фолбэк с соблюдением R-17
         if (!playedOk && playbackEpochRef.current === epoch) {
           if (seg.lang === 'he') {
             await speakHebrew(seg.text, {
-              rate: profileRef.current.speechRate || 0.7,
+              rate: profileRef.current.speechRate || 1.0,
               gender: 'male',
             });
           } else {
             await speakRussian(seg.text, {
-              rate: Math.min(1.25, Math.max(0.7, userRate)),
+              rate: Math.min(1.25, Math.max(0.85, userRate)),
             });
           }
         }
@@ -557,7 +586,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       }
     },
     [
-      fetchSegmentTtsBase64,
+      fetchSegmentAudioObjectUrl,
       playUrlOnPersistentAudio,
       setPhaseSync,
       shutdownAll,
@@ -668,7 +697,8 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           JSON.stringify({
             lessonId: lessonIdRef.current,
             model: modelRef.current,
-            speechRate: profileRef.current.speechRate || 1.0,
+            speechRate: tutorSpeedRef.current || 1.0,
+            skipTts: true,
           })
         );
 
@@ -722,6 +752,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
             lessonId: lessonIdRef.current,
             model: modelRef.current,
             textOverride: txt,
+            skipTts: true,
           }),
         });
         const data = (await res.json()) as TutorTurnResponse;
@@ -942,6 +973,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
             model: modelRef.current,
             reset: true,
             mode: startMode,
+            skipTts: true,
             profileSummary: {
               name: prof.name || 'Сергей',
               completedLessonsCount: (prof.completedLessons || []).length,
