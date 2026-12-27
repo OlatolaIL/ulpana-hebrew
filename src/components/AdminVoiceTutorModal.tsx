@@ -639,7 +639,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         'ש': 'шин', 'שין': 'шин',
         'ת': 'тав', 'תו': 'тав', 'תיו': 'тав',
       };
-      const LETTER_CUE_RE = /(?:букв[аеуыой]|согласн(?:ая|ой|ую)|корнев(?:ая|ой|ую)|ламед[- ])\s*[:—–-]*$/i;
+      const LETTER_CUE_RE = /(?:букв(?:а|е|у|ы|ой)|согласн(?:ая|ой|ую)|корнев(?:ая|ой|ую)|ламед[- ])\s*[:—–-]*$/i;
 
       const normalizedInput: SpeechSegment[] = [];
       for (const seg of expandedSegments) {
