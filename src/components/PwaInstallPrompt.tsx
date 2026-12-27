@@ -20,19 +20,41 @@ export const PwaInstallPrompt: React.FC = () => {
   const [autoShowPrompt, setAutoShowPrompt] = useState(false);
 
   useEffect(() => {
-    // 1. Регистрация Service Worker
+    // 1. Регистрация Service Worker и авто-обновление установленного мобильного PWA при выходе из фона
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
+      let reloading = false;
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      const onControllerChange = () => {
+        if (hadController && !reloading) {
+          reloading = true;
+          window.location.reload();
+        }
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+
+      let activeReg: ServiceWorkerRegistration | null = null;
+      const registerOrUpdate = () => {
         navigator.serviceWorker
           .register('/sw.js')
           .then((reg) => {
-            console.log('PWA ServiceWorker registered with scope:', reg.scope);
+            activeReg = reg;
             reg.update().catch(() => {});
           })
-          .catch((err) => {
-            console.log('PWA ServiceWorker registration failed:', err);
-          });
-      });
+          .catch(() => {});
+      };
+
+      if (document.readyState === 'complete') {
+        registerOrUpdate();
+      } else {
+        window.addEventListener('load', registerOrUpdate, { once: true });
+      }
+
+      const onVis = () => {
+        if (document.visibilityState === 'visible' && activeReg) {
+          activeReg.update().catch(() => {});
+        }
+      };
+      document.addEventListener('visibilitychange', onVis);
     }
 
     // 2. Проверяем, не скрывал ли пользователь баннер недавно (3 дня)

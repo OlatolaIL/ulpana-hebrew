@@ -1,7 +1,6 @@
 // Ulpana Hebrew - PWA Service Worker
-const CACHE_NAME = 'ulpana-hebrew-v5';
+const CACHE_NAME = 'ulpana-hebrew-v6';
 const STATIC_ASSETS = [
-  '/',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -19,15 +18,28 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
         keys.map((key) => {
           if (key !== CACHE_NAME) {
             return caches.delete(key);
           }
+          return Promise.resolve(false);
         })
       );
-    }).then(() => self.clients.claim())
+      await self.clients.claim();
+      // Принудительно перезагружаем открытые окна установленного мобильного PWA,
+      // которые были загружены со старым HTML/JS-бандлом из прежнего кэша (v4/v5)
+      const windowClients = await self.clients.matchAll({ type: 'window' });
+      for (const client of windowClients) {
+        try {
+          if (client.url && 'navigate' in client) {
+            await client.navigate(client.url);
+          }
+        } catch {}
+      }
+    })()
   );
 });
 
@@ -58,7 +70,7 @@ self.addEventListener('fetch', (event) => {
   // Network-First with Cache Fallback for HTML navigations (bypass stale HTTP cache on updates)
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request, { cache: 'no-cache' })
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           if (response && response.status === 200 && request.url.startsWith('http')) {
             const responseClone = response.clone();
