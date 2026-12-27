@@ -219,31 +219,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {isStandalone ? (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>Приложение уже установлено на этом устройстве</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      if ('caches' in window) {
-                        const keys = await caches.keys();
-                        await Promise.all(keys.map((k) => caches.delete(k)));
-                      }
-                      if ('serviceWorker' in navigator) {
-                        const regs = await navigator.serviceWorker.getRegistrations();
-                        await Promise.all(regs.map((r) => r.update()));
-                      }
-                    } catch {}
-                    window.location.href = '/?_pwa_refresh=' + Date.now();
-                  }}
-                  className="w-full py-2 px-3 rounded-xl border border-blue-300/70 dark:border-blue-800/70 bg-white dark:bg-zinc-900 hover:bg-blue-50 dark:hover:bg-zinc-800 text-blue-700 dark:text-blue-300 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Проверить и загрузить свежее обновление</span>
-                </button>
+              <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Приложение уже установлено на этом устройстве</span>
               </div>
             ) : (
               <button
@@ -257,6 +235,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span>{isIOS ? 'Инструкция по установке' : 'Установить на это устройство'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = '/api/pwa-reset';
+              }}
+              className="w-full py-2 px-3 rounded-xl border border-blue-300/70 dark:border-blue-800/70 bg-white dark:bg-zinc-900 hover:bg-blue-50 dark:hover:bg-zinc-800 text-blue-700 dark:text-blue-300 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Сбросить кэш и обновить версию</span>
+            </button>
           </div>
 
           {/* Telegram-сообщество и обсуждения */}
