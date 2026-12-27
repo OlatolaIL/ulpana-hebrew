@@ -1217,20 +1217,19 @@ export function speakRussian(text: string, options: { rate?: number } = {}): Pro
         }
       }, maxDurationMs);
 
-      setTimeout(() => {
-        try {
-          window.speechSynthesis.speak(utterance);
-          if (window.speechSynthesis.paused) {
-            window.speechSynthesis.resume();
-          }
-        } catch {
-          if (speechSafetyTimer) {
-            clearTimeout(speechSafetyTimer);
-            speechSafetyTimer = null;
-          }
-          playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => done());
+      // ВАЖНО: СТРОГО СИНХРОННЫЙ вызов (без setTimeout), чтобы не терять User Activation на iOS/Android (Superseded Log)
+      try {
+        window.speechSynthesis.speak(utterance);
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
         }
-      }, 15);
+      } catch {
+        if (speechSafetyTimer) {
+          clearTimeout(speechSafetyTimer);
+          speechSafetyTimer = null;
+        }
+        playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => done());
+      }
     } catch {
       playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => resolve());
     }

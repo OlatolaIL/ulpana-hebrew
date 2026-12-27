@@ -1,5 +1,5 @@
 // Ulpana Hebrew - PWA Service Worker
-const CACHE_NAME = 'ulpana-hebrew-v9';
+const CACHE_NAME = 'ulpana-hebrew-v10';
 const STATIC_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',

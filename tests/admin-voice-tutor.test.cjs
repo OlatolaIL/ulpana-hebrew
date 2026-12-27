@@ -74,3 +74,30 @@ test('WAV Encoder: produces valid 16kHz 16-bit mono RIFF WAVE headers', () => {
   assert.match(wavSrc, /targetSampleRate:\s*number\s*=\s*16000/);
   assert.match(wavSrc, /type:\s*'audio\/wav'/);
 });
+
+test('Free Unlimited Edge Neural TTS (Sec-MS-GEC v2): unified BrianMultilingualNeural voice (R-28) and synchronous mobile speakRussian', () => {
+  const edgeSrc = fs.readFileSync(path.join(ROOT, 'src/lib/edgeNeuralTts.ts'), 'utf8');
+  const ttsRouteSrc = fs.readFileSync(
+    path.join(ROOT, 'src/app/api/admin/tutor/tts/route.ts'),
+    'utf8'
+  );
+  const speechSrc = fs.readFileSync(path.join(ROOT, 'src/lib/speech.ts'), 'utf8');
+
+  // 1. Sec-MS-GEC v2 Chromium 143 protocol + unified male voice (R-28) + warm IPv4 WebSocket channel
+  assert.match(edgeSrc, /const CHROMIUM_FULL_VERSION = '143\.0\.3650\.75'/);
+  assert.match(edgeSrc, /const SEC_MS_GEC_VERSION = `2-\$\{CHROMIUM_FULL_VERSION\}`/);
+  assert.match(edgeSrc, /BrianMultilingualNeural/);
+  assert.match(edgeSrc, /class WarmEdgeTtsChannel/);
+
+  // 2. /api/admin/tutor/tts uses 100% free unlimited synthesizeEdgeNeuralMp3 (audio/mpeg) protected by verifyAdminRequest
+  assert.match(ttsRouteSrc, /verifyAdminRequest\(req\)/);
+  assert.match(ttsRouteSrc, /synthesizeEdgeNeuralMp3/);
+  assert.match(ttsRouteSrc, /'Content-Type':\s*'audio\/mpeg'/);
+  assert.doesNotMatch(ttsRouteSrc, /gemini-2\.5-flash-preview-tts/);
+
+  // 3. speakRussian calls window.speechSynthesis.speak(utterance) synchronously (no setTimeout(..., 15) breaking mobile User Activation)
+  const speakRuIdx = speechSrc.indexOf('export function speakRussian');
+  assert.ok(speakRuIdx !== -1, 'speakRussian must exist');
+  const speakRuBody = speechSrc.slice(speakRuIdx, speakRuIdx + 3600);
+  assert.doesNotMatch(speakRuBody, /},\s*15\)/);
+});

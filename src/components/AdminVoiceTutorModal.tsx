@@ -354,9 +354,10 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
     return fresh;
   }, []);
 
-  // Запрос живого голоса Gemini TTS (Orus ♂) через американский узел Vercel (/api/admin/tutor/tts, iad1)
+  // Запрос бесплатного безлимитного нейро-голоса (BrianMultilingualNeural ♂, R-28) через /api/admin/tutor/tts (iad1)
+  // с автоматическим резервом через Hetzner /ulpana-tutor/tts
   const fetchSegmentAudioObjectUrl = useCallback(
-    async (seg: SpeechSegment, slotIndex: number): Promise<string | null> => {
+    async (seg: SpeechSegment): Promise<string | null> => {
       if (seg.audioBase64) {
         try {
           const binary = atob(seg.audioBase64);
@@ -364,7 +365,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           for (let k = 0; k < binary.length; k++) {
             bytes[k] = binary.charCodeAt(k);
           }
-          const blob = new Blob([bytes], { type: seg.audioMime || 'audio/wav' });
+          const blob = new Blob([bytes], { type: seg.audioMime || 'audio/mpeg' });
           return URL.createObjectURL(blob);
         } catch {
           return null;
@@ -377,19 +378,41 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text: seg.text,
-            slot: slotIndex,
-            voice: 'Orus',
+            lang: seg.lang,
           }),
         });
-        if (!res.ok) return null;
-        const wavBlob = await res.blob();
-        if (!wavBlob || wavBlob.size <= 44) return null;
-        return URL.createObjectURL(wavBlob);
+        if (res.ok) {
+          const audioBlob = await res.blob();
+          if (audioBlob && audioBlob.size > 200) {
+            return URL.createObjectURL(audioBlob);
+          }
+        }
+      } catch {
+        // переход к резервному нейро-синтезу на Hetzner
+      }
+
+      try {
+        const creds = await ensureBridgeCredentials();
+        const hRes = await fetch(`${creds.bridgeUrl}/tts`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${creds.token}`,
+          },
+          body: JSON.stringify({ lang: seg.lang === 'he' ? 'he' : 'ru', text: seg.text }),
+        });
+        if (!hRes.ok) return null;
+        const hData = await hRes.json();
+        if (!hData.ok || !hData.audioBase64) return null;
+        const binary = atob(hData.audioBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let k = 0; k < binary.length; k++) bytes[k] = binary.charCodeAt(k);
+        return URL.createObjectURL(new Blob([bytes], { type: hData.audioMime || 'audio/mpeg' }));
       } catch {
         return null;
       }
     },
-    []
+    [ensureBridgeCredentials]
   );
 
   // Воспроизведение одного MP3 URL или Base64 через разблокированный persistentAudioRef
@@ -475,95 +498,100 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       setPhaseSync('speaking');
       consecutiveBargeFramesRef.current = 0;
 
-      // Группируем сегменты в компактные естественные фразы (первая фраза короткая для быстрого старта ~2.5с,
-      // остальные объединяем до ~180 символов, чтобы голос Gemini Orus звучал слитно и без лишних пауз между русским и ивритом!)
+      // Объединяем ТОЛЬКО соседние сегменты ОДНОГО языка (ru+ru или he+he), НИКОГДА не смешивая русский и иврит в одной строке TTS!
+      // Смешивание кириллицы и иврита в одном SSML-блоке приводит к пропуску ивритской вставки мультиязычным синтезатором.
+      // При этом оба языка читает ЕДИНЫЙ живой мужской голос BrianMultilingualNeural (соблюдение R-28 — 100% однородность тембра!).
       const groupedSegments: SpeechSegment[] = [];
       for (const seg of segments) {
-        const txt = (seg.text || '').trim();
+        let txt = (seg.text || '').trim();
         if (!txt) continue;
+        // Гарантируем чистоту алфавита сегмента: из ru-сегмента убираем случайные ивритские вкрапления, если агент их допустил
+        if (seg.lang === 'ru' && /[\u0590-\u05FF]/.test(txt)) {
+          txt = txt.replace(/[\u0590-\u05FF\u0591-\u05C7]+/g, '').replace(/\s+/g, ' ').trim();
+          if (!txt) continue;
+        }
         if (seg.audioBase64 || groupedSegments.length === 0) {
           groupedSegments.push({ ...seg, text: txt });
         } else {
           const prev = groupedSegments[groupedSegments.length - 1];
-          // Первый сегмент оставляем коротким (<= 85 символов) для мгновенного отклика, последующие склеиваем в живую билингвальную речь
-          const maxLen = groupedSegments.length === 1 ? 85 : 220;
-          if (!prev.audioBase64 && prev.text.length + txt.length + 1 <= maxLen) {
+          if (!prev.audioBase64 && prev.lang === seg.lang && prev.text.length + txt.length + 1 <= 240) {
             prev.text = `${prev.text} ${txt}`;
-            if (prev.lang !== seg.lang) prev.lang = 'bilingual';
           } else {
             groupedSegments.push({ ...seg, text: txt });
           }
         }
       }
 
-      // Параллельный префетч живого голоса Gemini Orus на разных ключах (slot = idx)
-      const prefetchPromises: Array<Promise<string | null>> = groupedSegments.map((seg, idx) => {
-        if (seg.lang === 'he') {
-          const clean = stripNikkud(seg.text).trim();
-          const studioHit = !clean.includes(' ')
-            ? getStudioAudioForWord(seg.text)
-            : getCuratedSentenceAudio(seg.text, 'male');
-          if (studioHit) return Promise.resolve(null);
-        }
-        return fetchSegmentAudioObjectUrl(seg, idx);
-      });
+      // Конвейер префетча «1 сегмент вперёд» (1-ahead pipeline):
+      // держит строго 1 запрос одновременно к тёплому WebSocket-каналу на Vercel (0% rate-limit),
+      // синтезируя сегмент i+1 (~0.35с) фоном, пока звучит сегмент i!
+      let nextPrefetch: Promise<string | null> | null =
+        groupedSegments.length > 0 ? fetchSegmentAudioObjectUrl(groupedSegments[0]) : null;
 
       for (let i = 0; i < groupedSegments.length; i++) {
         if (playbackEpochRef.current !== epoch) {
-          // Освобождаем неиспользованные ObjectURL при перебивании
-          prefetchPromises.forEach((p) =>
-            p.then((u) => {
+          if (nextPrefetch) {
+            nextPrefetch.then((u) => {
               if (u) {
                 try {
                   URL.revokeObjectURL(u);
                 } catch {}
               }
-            })
-          );
+            });
+          }
           return;
         }
         const seg = groupedSegments[i];
         setActiveCaption(seg.text);
+
+        const curPrefetch = nextPrefetch;
+        const objUrl = curPrefetch ? await curPrefetch : null;
+
+        if (playbackEpochRef.current !== epoch) {
+          if (objUrl) {
+            try {
+              URL.revokeObjectURL(objUrl);
+            } catch {}
+          }
+          return;
+        }
+
+        // Как только аудио сегмента i получено — сразу запускаем фоновый синтез сегмента i+1 на время звучания сегмента i
+        nextPrefetch =
+          i + 1 < groupedSegments.length ? fetchSegmentAudioObjectUrl(groupedSegments[i + 1]) : null;
 
         // В живом диалоге с учителем используем естественную разговорную скорость tutorSpeed (по умолчанию 1.0x)
         const userRate = tutorSpeedRef.current || 1.0;
 
         let playedOk = false;
 
-        // 1. Приоритет студийного аудио для одиночных слов и сленга на иврите (R-24)
-        if (seg.lang === 'he') {
-          const clean = stripNikkud(seg.text).trim();
-          const studioUrl = !clean.includes(' ')
-            ? getStudioAudioForWord(seg.text)
-            : getCuratedSentenceAudio(seg.text, 'male');
-          if (studioUrl) {
-            playedOk = await playUrlOnPersistentAudio(studioUrl, userRate, epoch, false);
-          }
+        // 1. Единый живой мужской нейро-голос BrianMultilingualNeural (♂) — соблюдаем R-28 на весь урок
+        if (objUrl && playbackEpochRef.current === epoch) {
+          playedOk = await playUrlOnPersistentAudio(objUrl, userRate, epoch, true);
         }
 
-        // 2. Живой студийный голос Gemini TTS (Orus ♂)
-        if (!playedOk && playbackEpochRef.current === epoch) {
-          const objUrl = await prefetchPromises[i];
-          if (objUrl && playbackEpochRef.current === epoch) {
-            playedOk = await playUrlOnPersistentAudio(objUrl, userRate, epoch, true);
-          } else if (objUrl) {
-            try {
-              URL.revokeObjectURL(objUrl);
-            } catch {}
-          }
-        }
-
-        // 3. Надёжный браузерный фолбэк с соблюдением R-17
+        // 2. Аварийный фолбэк ТОЛЬКО если все серверные ключи Gemini TTS недоступны (с соблюдением R-17 и R-24)
         if (!playedOk && playbackEpochRef.current === epoch) {
           if (seg.lang === 'he') {
-            await speakHebrew(seg.text, {
-              rate: profileRef.current.speechRate || 1.0,
-              gender: 'male',
-            });
-          } else {
-            await speakRussian(seg.text, {
-              rate: Math.min(1.25, Math.max(0.85, userRate)),
-            });
+            const clean = stripNikkud(seg.text).trim();
+            const studioUrl = !clean.includes(' ')
+              ? getStudioAudioForWord(seg.text)
+              : getCuratedSentenceAudio(seg.text, 'male');
+            if (studioUrl) {
+              playedOk = await playUrlOnPersistentAudio(studioUrl, userRate, epoch, false);
+            }
+          }
+          if (!playedOk && playbackEpochRef.current === epoch) {
+            if (seg.lang === 'he') {
+              await speakHebrew(seg.text, {
+                rate: profileRef.current.speechRate || 1.0,
+                gender: 'male',
+              });
+            } else {
+              await speakRussian(seg.text, {
+                rate: Math.min(1.25, Math.max(0.85, userRate)),
+              });
+            }
           }
         }
       }
@@ -586,6 +614,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       }
     },
     [
+      ensureBridgeCredentials,
       fetchSegmentAudioObjectUrl,
       playUrlOnPersistentAudio,
       setPhaseSync,
@@ -687,6 +716,8 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       if (phaseRef.current === 'idle' || phaseRef.current === 'paused') return;
       setPhaseSync('thinking');
       setErrorMessage(null);
+      // Параллельно прогреваем WebSocket голосового синтезатора на узле США, пока агент Helium думает на Hetzner
+      void fetch('/api/admin/tutor/tts', { method: 'GET', cache: 'no-store' }).catch(() => {});
 
       try {
         const creds = await ensureBridgeCredentials();
@@ -739,6 +770,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       setHeardTranscript(txt);
       setPhaseSync('thinking');
       setErrorMessage(null);
+      void fetch('/api/admin/tutor/tts', { method: 'GET', cache: 'no-store' }).catch(() => {});
 
       try {
         const creds = await ensureBridgeCredentials();
@@ -951,6 +983,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       } catch {}
 
       setPhaseSync('connecting');
+      void fetch('/api/admin/tutor/tts', { method: 'GET', cache: 'no-store' }).catch(() => {});
 
       try {
         await Promise.all([acquireWakeLock(), initContinuousMicrophone()]);
