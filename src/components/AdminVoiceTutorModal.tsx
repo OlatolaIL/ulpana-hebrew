@@ -181,6 +181,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   const secondaryAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
   const preloadedObjectUrlRef = useRef<string | null>(null);
+  const activePlaybackCancelRef = useRef<(() => void) | null>(null);
   const wakeLockRef = useRef<any>(null);
 
   // Web Audio / Microphone VAD refs
@@ -292,6 +293,13 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   // Остановка текущего воспроизведения учителя (при Barge-In, паузе или выходе)
   const stopTeacherAudio = useCallback(() => {
     playbackEpochRef.current += 1;
+    const cancelPending = activePlaybackCancelRef.current;
+    activePlaybackCancelRef.current = null;
+    if (cancelPending) {
+      try {
+        cancelPending();
+      } catch {}
+    }
     stopSpeech();
     for (const audioEl of [persistentAudioRef.current, secondaryAudioRef.current]) {
       if (audioEl) {
@@ -529,8 +537,14 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           if (settled) return;
           settled = true;
           clearTimeout(safetyTimer);
+          if (activePlaybackCancelRef.current === cancelNow) {
+            activePlaybackCancelRef.current = null;
+          }
           audioEl.onended = null;
           audioEl.onerror = null;
+          try {
+            if (!ok) audioEl.pause();
+          } catch {}
           if (revokeAfter && activeObjectUrlRef.current === srcUrl) {
             if (srcUrl.startsWith('blob:')) {
               try {
@@ -541,6 +555,8 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           }
           resolve(ok);
         };
+        const cancelNow = () => finish(false);
+        activePlaybackCancelRef.current = cancelNow;
 
         const safetyTimer = setTimeout(() => finish(true), 28000);
 
@@ -860,6 +876,21 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
               } catch {}
             }
           });
+        }
+
+        // Мягкая пауза дыхания (180мс) при переходе от русской подсказки к слову на иврите,
+        // чтобы две фразы не «налипали» друг на друга вплотную
+        if (i > 0 && groupedSegments[i - 1].lang === 'ru' && seg.lang === 'he') {
+          await new Promise<void>((r) => setTimeout(r, 180));
+          if (playbackEpochRef.current !== epoch) {
+            if (objUrl && objUrl.startsWith('blob:')) {
+              try {
+                URL.revokeObjectURL(objUrl);
+              } catch {}
+            }
+            revokeUnusedFrom(i + 1);
+            return;
+          }
         }
 
         // В живом диалоге с учителем используем естественную разговорную скорость tutorSpeed (по умолчанию 1.0x)
@@ -1211,15 +1242,17 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           preRollChunksRef.current.shift();
         }
 
-        if (bargeInEnabledRef.current && rmsDb > -21) {
+        // Адаптивный порог перебивания: комфортная разговорная громкость (с учётом echoCancellation/AGC телефона)
+        const bargeThresholdDb = Math.max(-31, Math.min(-23, ambientFloorDbRef.current + 14));
+        if (bargeInEnabledRef.current && rmsDb > bargeThresholdDb) {
           consecutiveBargeFramesRef.current += 1;
-          if (consecutiveBargeFramesRef.current >= 9) {
-            // Мгновенно прерываем голос учителя и переходим к записи вопроса ученика!
+          if (consecutiveBargeFramesRef.current >= 4) {
+            // ~170мс живой речи ученика мгновенно прерывают объяснение учителя!
             consecutiveBargeFramesRef.current = 0;
             stopTeacherAudio();
             activeTurnChunksRef.current = [...preRollChunksRef.current];
             preRollChunksRef.current = [];
-            voicedFramesInTurnRef.current = 6;
+            voicedFramesInTurnRef.current = 4;
             recordingStartMsRef.current = Date.now();
             silenceStartMsRef.current = null;
             setPhaseSync('recording');
@@ -1410,7 +1443,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       : phase === 'connecting'
       ? 'Подключаю ИИ-Учителя Аври (Hetzner)...'
       : phase === 'speaking'
-      ? 'Говорит учитель Аври (можно перебить голосом)'
+      ? 'Говорит Аври — перебейте голосом или нажмите на шар'
       : phase === 'listening'
       ? 'Слушаю вас — просто говорите вслух...'
       : phase === 'recording'
