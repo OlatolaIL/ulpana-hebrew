@@ -11,7 +11,7 @@ const MP3_CACHE = new Map<string, { buf: Buffer; voice: string }>();
 const MAX_MP3_CACHE = 200;
 
 async function getOrSynthMp3(rawText: string, lang: 'he' | 'ru'): Promise<{ buf: Buffer; voice: string; cached: boolean }> {
-  const cacheKey = `v2::${lang}::${rawText}`;
+  const cacheKey = `v3::${lang}::${rawText}`;
   const cached = MP3_CACHE.get(cacheKey);
   if (cached) {
     return { buf: cached.buf, voice: cached.voice, cached: true };
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
   // Пакетный синтез всех ивритских сегментов хода за 1 HTTP-запрос поверх одного тёплого WebSocket (~0.3с на сегмент, 0 холостых пауз!)
   if (Array.isArray(body.batch)) {
     const items: Array<{ id: number | string; ok: boolean; audioBase64?: string; audioMime?: string }> = [];
-    for (const entry of body.batch.slice(0, 12)) {
+    for (const entry of body.batch.slice(0, 24)) {
       const id = entry?.id ?? items.length;
       const txt = String(entry?.text || '').slice(0, 650).trim();
       const lang: 'he' | 'ru' = entry?.lang === 'ru' ? 'ru' : 'he';

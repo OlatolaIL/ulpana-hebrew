@@ -87,11 +87,13 @@ test('Free Unlimited Neural TTS & Fast Variant 1 Pipeline: AvriNeural Hebrew, He
   );
   const speechSrc = fs.readFileSync(path.join(ROOT, 'src/lib/speech.ts'), 'utf8');
 
-  // 1. Sec-MS-GEC v2 Chromium 143 protocol + native Israeli AvriNeural primary for Hebrew + warm IPv4 WebSocket channel
+  // 1. Sec-MS-GEC v2 Chromium 143 protocol + native Israeli AvriNeural primary for Hebrew + warm IPv4 WebSocket channel + -12% teaching tempo
   assert.match(edgeSrc, /const CHROMIUM_FULL_VERSION = '143\.0\.3650\.75'/);
   assert.match(edgeSrc, /const SEC_MS_GEC_VERSION = `2-\$\{CHROMIUM_FULL_VERSION\}`/);
   assert.match(edgeSrc, /PRIMARY_HE_TUTOR_VOICE[\s\S]*?he-IL,\s*AvriNeural/);
   assert.match(edgeSrc, /class WarmEdgeTtsChannel/);
+  assert.match(edgeSrc, /prosodyRate = lang === 'ru' \? '-10%' : '-12%'/);
+  assert.match(edgeSrc, /cleanedForList\.replace\(\/\\s\*\[,\/·\]\\s\*\/g,\s*'\. '\)/);
 
   // 2. /api/admin/tutor/tts uses 100% free unlimited synthesizeEdgeNeuralMp3 (audio/mpeg) protected by verifyAdminRequest
   assert.match(ttsRouteSrc, /verifyAdminRequest\(req\)/);

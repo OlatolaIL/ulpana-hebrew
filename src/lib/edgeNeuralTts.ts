@@ -342,6 +342,14 @@ export function normalizeHebrewForEdgeNeural(text: string): string {
     }
   );
 
+  // Выделяем контрастные списки одиночных слов/форм (например "רוֹצֶה, שׁוֹתֶה." или "רוֹצֶה / רוֹצָה")
+  // чёткими точками-паузами, чтобы конечные гласные (-ֶה / -ָה / -ִים / -וֹת) не сливались!
+  const cleanedForList = res.replace(/[♂♀⚥✔️❌①②③④⑤👉📦🌸🎙️👥↗️➡️⬅️⬆️⬇️✨💫\u200D\uFE0F\uFE0E]/g, '').trim();
+  if (/^[\u0590-\u05FF\u0591-\u05C7]+(?:\s*[,/·]\s*[\u0590-\u05FF\u0591-\u05C7]+)+[.!?]?$/.test(cleanedForList)) {
+    res = cleanedForList.replace(/\s*[,/·]\s*/g, '. ');
+    if (!/[.!?]$/.test(res)) res += '.';
+  }
+
   return res
     .replace(/[♂♀⚥✔️❌①②③④⑤👉📦🌸🎙️👥↗️➡️⬅️⬆️⬇️✨💫\u200D\uFE0F\uFE0E]/g, '')
     .replace(/["״׳«»()]/g, ' ')
@@ -619,7 +627,8 @@ export async function synthesizeEdgeNeuralMp3(params: {
     return { buffer: Buffer.alloc(0), voiceUsed: 'empty' };
   }
 
-  const prosodyRate = lang === 'ru' ? '-6%' : '+0%';
+  // Размеренный учебный темп: -12% для иврита (чтобы чётко слышались окончания -ֶה / -ָה / -ִים / -וֹת)
+  const prosodyRate = lang === 'ru' ? '-10%' : '-12%';
   const voiceCandidates =
     lang === 'he'
       ? [PRIMARY_HE_TUTOR_VOICE, PRIMARY_HE_TUTOR_VOICE, UNIFIED_TUTOR_VOICE]
