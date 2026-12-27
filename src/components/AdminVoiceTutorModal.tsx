@@ -60,10 +60,11 @@ type TutorModelId =
   | 'claude-sonnet-5-5-low';
 
 interface SpeechSegment {
-  lang: 'ru' | 'he';
+  lang: 'ru' | 'he' | 'bilingual';
   text: string;
   audioBase64?: string;
   audioMime?: string;
+  voiceEngine?: string;
 }
 
 interface TutorAction {
@@ -123,6 +124,9 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   const [selectedModel, setSelectedModel] = useState<TutorModelId>('gemini-helium-low');
   const [startMode, setStartMode] = useState<'teach' | 'roleplay'>('teach');
   const [bargeInEnabled, setBargeInEnabled] = useState<boolean>(true);
+  // Живая разговорная скорость учителя по умолчанию 1.0x (не замедленная 0.7x от карточек слов)
+  const [tutorSpeed, setTutorSpeed] = useState<number>(1.0);
+  const tutorSpeedRef = useRef<number>(1.0);
 
   const [displayHebrew, setDisplayHebrew] = useState<string>('');
   const [displayTranscription, setDisplayTranscription] = useState<string>('');
@@ -175,6 +179,10 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   useEffect(() => {
     bargeInEnabledRef.current = bargeInEnabled;
   }, [bargeInEnabled]);
+
+  useEffect(() => {
+    tutorSpeedRef.current = tutorSpeed;
+  }, [tutorSpeed]);
 
   useEffect(() => {
     modelRef.current = selectedModel;
@@ -481,8 +489,8 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         const seg = segments[i];
         setActiveCaption(seg.text);
 
-        // R-17: читаем актуальную скорость речи из профиля на каждом сегменте
-        const userRate = profileRef.current.speechRate || 1.0;
+        // В живом диалоге с учителем используем естественную разговорную скорость tutorSpeed (по умолчанию 1.0x)
+        const userRate = tutorSpeedRef.current || 1.0;
 
         let playedOk = false;
 
@@ -595,14 +603,10 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           onUpdateProfile?.(refreshed);
           showToast(`В личный словарь: ${added.hebrew} — ${added.translation}`);
         } else if (act.type === 'set_speed' && typeof act.rate === 'number') {
-          const nextRate = Math.max(0.6, Math.min(1.25, Number(act.rate)));
-          const updated: UserProfile = {
-            ...profileRef.current,
-            speechRate: nextRate,
-          };
-          profileRef.current = updated;
-          onUpdateProfile?.(updated);
-          showToast(`Скорость речи: ${nextRate.toFixed(2)}×`);
+          const nextRate = Math.max(0.75, Math.min(1.3, Number(act.rate)));
+          tutorSpeedRef.current = nextRate;
+          setTutorSpeed(nextRate);
+          showToast(`Скорость учителя: ${nextRate.toFixed(2)}×`);
         } else if (act.type === 'end_session') {
           shouldEnd = true;
         }
@@ -1152,6 +1156,19 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
             title="Позволяет прервать речь учителя своим голосом без нажатия кнопок"
           >
             {bargeInEnabled ? 'Перебивание голосом: ВКЛ' : 'Перебивание голосом: ВЫКЛ'}
+          </button>
+          {/* Переключатель скорости живого голоса учителя */}
+          <button
+            type="button"
+            onClick={() => {
+              const next = tutorSpeed === 1.0 ? 1.12 : tutorSpeed > 1.0 ? 0.88 : 1.0;
+              setTutorSpeed(next);
+              tutorSpeedRef.current = next;
+            }}
+            className="px-3 py-1.5 rounded-full font-semibold border bg-zinc-900 border-zinc-700 text-zinc-200 hover:border-blue-500 transition cursor-pointer"
+            title="Переключить темп речи учителя (0.88× / 1.0× / 1.12×)"
+          >
+            Темп: {tutorSpeed}×
           </button>
           {lastLatencyMs !== null && (
             <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-500 flex items-center gap-1">
