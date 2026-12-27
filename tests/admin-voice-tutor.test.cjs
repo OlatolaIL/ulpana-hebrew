@@ -75,18 +75,22 @@ test('WAV Encoder: produces valid 16kHz 16-bit mono RIFF WAVE headers', () => {
   assert.match(wavSrc, /type:\s*'audio\/wav'/);
 });
 
-test('Free Unlimited Edge Neural TTS (Sec-MS-GEC v2): unified BrianMultilingualNeural voice (R-28) and synchronous mobile speakRussian', () => {
+test('Free Unlimited Neural TTS & Fast Variant 1 Pipeline: AvriNeural Hebrew, Hetzner RUAccent+Silero Russian, 800ms VAD, and synchronous speakRussian', () => {
   const edgeSrc = fs.readFileSync(path.join(ROOT, 'src/lib/edgeNeuralTts.ts'), 'utf8');
   const ttsRouteSrc = fs.readFileSync(
     path.join(ROOT, 'src/app/api/admin/tutor/tts/route.ts'),
     'utf8'
   );
+  const modalSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/AdminVoiceTutorModal.tsx'),
+    'utf8'
+  );
   const speechSrc = fs.readFileSync(path.join(ROOT, 'src/lib/speech.ts'), 'utf8');
 
-  // 1. Sec-MS-GEC v2 Chromium 143 protocol + unified male voice (R-28) + warm IPv4 WebSocket channel
+  // 1. Sec-MS-GEC v2 Chromium 143 protocol + native Israeli AvriNeural primary for Hebrew + warm IPv4 WebSocket channel
   assert.match(edgeSrc, /const CHROMIUM_FULL_VERSION = '143\.0\.3650\.75'/);
   assert.match(edgeSrc, /const SEC_MS_GEC_VERSION = `2-\$\{CHROMIUM_FULL_VERSION\}`/);
-  assert.match(edgeSrc, /BrianMultilingualNeural/);
+  assert.match(edgeSrc, /PRIMARY_HE_TUTOR_VOICE[\s\S]*?he-IL,\s*AvriNeural/);
   assert.match(edgeSrc, /class WarmEdgeTtsChannel/);
 
   // 2. /api/admin/tutor/tts uses 100% free unlimited synthesizeEdgeNeuralMp3 (audio/mpeg) protected by verifyAdminRequest
@@ -95,7 +99,12 @@ test('Free Unlimited Edge Neural TTS (Sec-MS-GEC v2): unified BrianMultilingualN
   assert.match(ttsRouteSrc, /'Content-Type':\s*'audio\/mpeg'/);
   assert.doesNotMatch(ttsRouteSrc, /gemini-2\.5-flash-preview-tts/);
 
-  // 3. speakRussian calls window.speechSynthesis.speak(utterance) synchronously (no setTimeout(..., 15) breaking mobile User Activation)
+  // 3. Fast Variant 1 pipeline in AdminVoiceTutorModal: 800ms VAD, firstSegmentTts inline pre-synthesis, RU->Hetzner / HE->Edge routing
+  assert.match(modalSrc, /silenceStartMsRef\.current >= 800/);
+  assert.match(modalSrc, /firstSegmentTts:\s*true/);
+  assert.match(modalSrc, /if \(seg\.lang === 'ru'\)\s*\{\s*return \(await fetchFromHetzner\(\)\)/);
+
+  // 4. speakRussian calls window.speechSynthesis.speak(utterance) synchronously (no setTimeout(..., 15) breaking mobile User Activation)
   const speakRuIdx = speechSrc.indexOf('export function speakRussian');
   assert.ok(speakRuIdx !== -1, 'speakRussian must exist');
   const speakRuBody = speechSrc.slice(speakRuIdx, speakRuIdx + 3600);

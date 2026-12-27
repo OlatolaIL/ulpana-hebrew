@@ -354,8 +354,10 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
     return fresh;
   }, []);
 
-  // Запрос бесплатного безлимитного нейро-голоса (BrianMultilingualNeural ♂, R-28) через /api/admin/tutor/tts (iad1)
-  // с автоматическим резервом через Hetzner /ulpana-tutor/tts
+  // Оптимальная маршрутизация бесплатного нейро-синтеза без суточных лимитов:
+  //   - если сегмент #1 уже предсинтезирован сервером в потоке ответа (seg.audioBase64) -> мгновенный старт за 0 мс;
+  //   - русский язык (lang === 'ru') -> родной русский движок RUAccent + Silero v4 на Hetzner (/ulpana-tutor/tts, ~0.2с, точные ударения слОва/словА);
+  //   - иврит (lang === 'he') -> родной израильский мужской голос AvriNeural через тёплый WebSocket (/api/admin/tutor/tts, ~0.3с).
   const fetchSegmentAudioObjectUrl = useCallback(
     async (seg: SpeechSegment): Promise<string | null> => {
       if (seg.audioBase64) {
@@ -365,52 +367,59 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           for (let k = 0; k < binary.length; k++) {
             bytes[k] = binary.charCodeAt(k);
           }
-          const blob = new Blob([bytes], { type: seg.audioMime || 'audio/mpeg' });
+          const blob = new Blob([bytes], { type: seg.audioMime || 'audio/wav' });
           return URL.createObjectURL(blob);
         } catch {
           return null;
         }
       }
 
-      try {
-        const res = await fetch('/api/admin/tutor/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: seg.text,
-            lang: seg.lang,
-          }),
-        });
-        if (res.ok) {
-          const audioBlob = await res.blob();
-          if (audioBlob && audioBlob.size > 200) {
-            return URL.createObjectURL(audioBlob);
-          }
+      const fetchFromHetzner = async (): Promise<string | null> => {
+        try {
+          const creds = await ensureBridgeCredentials();
+          const hRes = await fetch(`${creds.bridgeUrl}/tts`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${creds.token}`,
+            },
+            body: JSON.stringify({ lang: seg.lang === 'he' ? 'he' : 'ru', text: seg.text }),
+          });
+          if (!hRes.ok) return null;
+          const hData = await hRes.json();
+          if (!hData.ok || !hData.audioBase64) return null;
+          const binary = atob(hData.audioBase64);
+          const bytes = new Uint8Array(binary.length);
+          for (let k = 0; k < binary.length; k++) bytes[k] = binary.charCodeAt(k);
+          return URL.createObjectURL(new Blob([bytes], { type: hData.audioMime || 'audio/wav' }));
+        } catch {
+          return null;
         }
-      } catch {
-        // переход к резервному нейро-синтезу на Hetzner
-      }
+      };
 
-      try {
-        const creds = await ensureBridgeCredentials();
-        const hRes = await fetch(`${creds.bridgeUrl}/tts`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${creds.token}`,
-          },
-          body: JSON.stringify({ lang: seg.lang === 'he' ? 'he' : 'ru', text: seg.text }),
-        });
-        if (!hRes.ok) return null;
-        const hData = await hRes.json();
-        if (!hData.ok || !hData.audioBase64) return null;
-        const binary = atob(hData.audioBase64);
-        const bytes = new Uint8Array(binary.length);
-        for (let k = 0; k < binary.length; k++) bytes[k] = binary.charCodeAt(k);
-        return URL.createObjectURL(new Blob([bytes], { type: hData.audioMime || 'audio/mpeg' }));
-      } catch {
-        return null;
+      const fetchFromVercelEdge = async (): Promise<string | null> => {
+        try {
+          const res = await fetch('/api/admin/tutor/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text: seg.text,
+              lang: seg.lang,
+            }),
+          });
+          if (!res.ok) return null;
+          const audioBlob = await res.blob();
+          if (!audioBlob || audioBlob.size <= 200) return null;
+          return URL.createObjectURL(audioBlob);
+        } catch {
+          return null;
+        }
+      };
+
+      if (seg.lang === 'ru') {
+        return (await fetchFromHetzner()) ?? (await fetchFromVercelEdge());
       }
+      return (await fetchFromVercelEdge()) ?? (await fetchFromHetzner());
     },
     [ensureBridgeCredentials]
   );
@@ -730,6 +739,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
             model: modelRef.current,
             speechRate: tutorSpeedRef.current || 1.0,
             skipTts: true,
+            firstSegmentTts: true,
           })
         );
 
@@ -785,6 +795,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
             model: modelRef.current,
             textOverride: txt,
             skipTts: true,
+            firstSegmentTts: true,
           }),
         });
         const data = (await res.json()) as TutorTurnResponse;
@@ -945,8 +956,8 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         } else {
           if (silenceStartMsRef.current === null) {
             silenceStartMsRef.current = now;
-          } else if (now - silenceStartMsRef.current >= 1250) {
-            // 1.25 секунды естественной паузы — автоматически отправляем реплику без нажатия кнопок!
+          } else if (now - silenceStartMsRef.current >= 800) {
+            // 0.80 секунды естественной паузы — быстро отправляем реплику без нажатия кнопок!
             finalizeCurrentRecordingNow();
             return;
           }
@@ -1007,6 +1018,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
             reset: true,
             mode: startMode,
             skipTts: true,
+            firstSegmentTts: true,
             profileSummary: {
               name: prof.name || 'Сергей',
               completedLessonsCount: (prof.completedLessons || []).length,

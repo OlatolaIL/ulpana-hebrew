@@ -42,10 +42,10 @@ const SEC_MS_GEC_VERSION = `2-${CHROMIUM_FULL_VERSION}`;
 const WIN_EPOCH = BigInt(11644473600);
 const MASK32 = BigInt(0xffffffff);
 
+export const PRIMARY_HE_TUTOR_VOICE =
+  'Microsoft Server Speech Text to Speech Voice (he-IL, AvriNeural)';
 export const UNIFIED_TUTOR_VOICE =
   'Microsoft Server Speech Text to Speech Voice (en-US, BrianMultilingualNeural)';
-const FALLBACK_HE_VOICE =
-  'Microsoft Server Speech Text to Speech Voice (he-IL, AvriNeural)';
 const FALLBACK_RU_VOICE =
   'Microsoft Server Speech Text to Speech Voice (en-US, AndrewMultilingualNeural)';
 
@@ -322,7 +322,8 @@ export function normalizeHebrewForEdgeNeural(text: string): string {
     .replace(/תודה\s+רבה/g, 'תודה רַבָּה')
     .replace(/תּוֹדָה/g, 'תודה')
     .replace(/([לבמה]?ָ?)אוּלְפָן/g, '$1אוּלְפָּן')
-    .replace(/([לבמה]?)אולפן/g, '$1אוּלְפָּן');
+    .replace(/([לבמה]?)אולפן/g, '$1אוּלְפָּן')
+    .replace(/לִשְׁנַיִם/g, 'לשניים');
 
   res = res.replace(
     /(^|[\s.,!?:;«»"״׳()[\]{}—])([בלהומכ]?[\u0591-\u05C7]*)מ[\u0591-\u05C7]*י[\u0591-\u05C7]*ם(?=[\s.,!?:;«»"״׳()[\]{}—]|$)/g,
@@ -619,7 +620,7 @@ export async function synthesizeEdgeNeuralMp3(params: {
   const prosodyRate = lang === 'ru' ? '+5%' : '+0%';
   const voiceCandidates =
     lang === 'he'
-      ? [UNIFIED_TUTOR_VOICE, UNIFIED_TUTOR_VOICE, FALLBACK_HE_VOICE]
+      ? [PRIMARY_HE_TUTOR_VOICE, PRIMARY_HE_TUTOR_VOICE, UNIFIED_TUTOR_VOICE]
       : [UNIFIED_TUTOR_VOICE, UNIFIED_TUTOR_VOICE, FALLBACK_RU_VOICE];
 
   let lastErr: unknown = null;
@@ -629,7 +630,12 @@ export async function synthesizeEdgeNeuralMp3(params: {
     try {
       const buf = await warmChannel.enqueue(clean, voice, prosodyRate, timeoutMs);
       if (buf.length > 200) {
-        return { buffer: buf, voiceUsed: voice.includes('Brian') ? 'BrianMultilingualNeural' : voice };
+        const shortVoice = voice.includes('AvriNeural')
+          ? 'AvriNeural'
+          : voice.includes('Brian')
+            ? 'BrianMultilingualNeural'
+            : voice;
+        return { buffer: buf, voiceUsed: shortVoice };
       }
     } catch (err) {
       lastErr = err;
