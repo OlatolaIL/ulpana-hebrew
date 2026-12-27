@@ -14,9 +14,11 @@ import {
   Send,
   ExternalLink,
   Phone,
+  Radio,
 } from 'lucide-react';
 import { LESSONS_CATALOG } from '@/data/lessonsData';
 import { Level, UserProfile } from '@/types';
+import { isMainAdmin } from '@/lib/vipUsers';
 import { stripNikkud } from '@/lib/transcription';
 import { isLessonLockedForUser, isLessonAuthRequired } from '@/lib/config';
 import {
@@ -37,6 +39,7 @@ interface CourseMapProps {
   onRequireAuth?: (lessonId: number) => void;
   onRequireChannel?: (lessonId: number) => void;
   onResetLessonProgress?: (lessonId: number) => void;
+  onOpenAdminTutor?: () => void;
   accessRules?: Record<number, AccessRequirement> | null;
   isEarlyAccessFree?: boolean;
 }
@@ -75,10 +78,12 @@ export const CourseMap: React.FC<CourseMapProps> = ({
   onRequireAuth,
   onRequireChannel,
   onResetLessonProgress,
+  onOpenAdminTutor,
   accessRules,
   isEarlyAccessFree,
 }) => {
   const isPro = userProfile.subscriptionTier === 'pro' || userProfile.subscriptionTier === 'admin';
+  const isAdmin = isMainAdmin(userProfile);
   const { isVisible: isBetaBannerVisible, dismiss: dismissBetaBanner } = useBannerCooldown('course_map_beta');
 
   // Вычисляем активный урок пользователя
@@ -203,6 +208,44 @@ export const CourseMap: React.FC<CourseMapProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* Персональный голосовой ИИ-Учитель Аври (Hands-Free, строго только для администратора) */}
+      {isAdmin && onOpenAdminTutor && (
+        <div
+          onClick={onOpenAdminTutor}
+          className="rounded-2xl bg-gradient-to-r from-emerald-950 via-zinc-900 to-teal-950 text-white p-4 sm:p-5 border border-emerald-500/40 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 cursor-pointer active:scale-[0.99] transition"
+        >
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md">
+              <Radio className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-extrabold text-sm sm:text-base text-white">
+                  Голосовой ИИ-Учитель Аври
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  Hands-Free · Без рук
+                </span>
+              </div>
+              <p className="text-xs text-zinc-300 leading-snug">
+                Живое голосовое занятие по уроку {currentLesson.number} («{currentLesson.titleRussian}») с вашим личным агентом на Hetzner.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenAdminTutor();
+            }}
+            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition shrink-0 cursor-pointer"
+          >
+            <Radio className="w-4 h-4" />
+            <span>Начать голосовой урок</span>
+          </button>
+        </div>
+      )}
+
       {/* 0. Продающий стартовый блок для нового гостя: мгновенная проба AI-звонка без регистрации */}
       {!isLoggedIn && completedCount === 0 && currentCompletedTabs === 0 && (
         <div className="rounded-2xl bg-zinc-900 dark:bg-zinc-900 text-white p-4 sm:p-5 border border-amber-500/30 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">

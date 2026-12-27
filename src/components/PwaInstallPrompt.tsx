@@ -70,7 +70,7 @@ export const PwaInstallPrompt: React.FC = () => {
       {shouldShowBanner && (
         <aside
           aria-label="Установка приложения"
-          className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-50 animate-in fade-in slide-in-from-bottom-5"
+          className="fixed bottom-16 md:bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-50 animate-in fade-in slide-in-from-bottom-5"
         >
           <div className="bg-slate-900/95 dark:bg-slate-900/95 text-white p-4 rounded-3xl shadow-2xl border border-blue-500/30 backdrop-blur-md flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">

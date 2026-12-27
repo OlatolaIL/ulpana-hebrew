@@ -3,9 +3,9 @@
 import React from 'react';
 import { useGuidePreference } from '@/lib/useGuidePreference';
 import Link from 'next/link';
-import { X, User, Volume2, Eye, CheckCircle2, ShieldCheck, MessageSquare, Download, Smartphone, Send, ExternalLink } from 'lucide-react';
+import { X, User, Volume2, Eye, CheckCircle2, ShieldCheck, MessageSquare, Download, Smartphone, Send, ExternalLink, Radio } from 'lucide-react';
 import { UserProfile } from '@/types';
-import { isVipUser } from '@/lib/vipUsers';
+import { isMainAdmin } from '@/lib/vipUsers';
 import { speakHebrew } from '@/lib/speech';
 import { usePwaInstall } from '@/lib/usePwaInstall';
 import { PwaInstallGuideModal } from '@/components/PwaInstallGuideModal';
@@ -19,6 +19,7 @@ interface SettingsModalProps {
   onOpenAuth?: () => void;
   onOpenSubscription?: () => void;
   onOpenFeedback?: () => void;
+  onOpenAdminTutor?: () => void;
   showFloatingFeedback?: boolean;
   onToggleFloatingFeedback?: (show: boolean) => void;
   onLogout?: () => void;
@@ -32,6 +33,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenAuth,
   onOpenSubscription,
   onOpenFeedback,
+  onOpenAdminTutor,
   showFloatingFeedback = true,
   onToggleFloatingFeedback,
   onLogout,
@@ -107,7 +109,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <p className="text-xs text-zinc-500">
                     {profile.isLoggedIn
                       ? profile.username
-                        ? `@${profile.username}`
+                        ? `@${profile.username}${profile.telegramId ? ` · ID: ${profile.telegramId}` : ''}`
                         : `ID: ${profile.telegramId || (profile.id ? profile.id.replace(/^tg_/, '') : 'Telegram')}`
                       : 'Гостевой режим (локально)'}
                   </p>
@@ -139,9 +141,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            <div className="pt-1 flex items-center justify-between text-xs">
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
               {profile.isLoggedIn ? (
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -152,7 +154,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   >
                     Выйти из аккаунта
                   </button>
-                  {isVipUser(profile.username, profile.telegramId, profile.name) && (
+                  {isMainAdmin(profile) && (
                     <Link
                       href="/admin"
                       onClick={onClose}
@@ -176,6 +178,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               )}
             </div>
+            {isMainAdmin(profile) && onOpenAdminTutor && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAdminTutor();
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
+              >
+                <Radio className="w-4 h-4" />
+                <span>Запустить голосового ИИ-Учителя Аври (Hands-Free)</span>
+              </button>
+            )}
           </div>
 
           {/* Секция: Установка приложения (PWA) */}

@@ -1053,10 +1053,20 @@ export default function Home() {
     let updated: UserProfile;
     try {
       updated = await hydrateAccount(session);
-      updated = { ...updated, gender: gender || updated.gender, fontStyle: fontStyle || updated.fontStyle };
+      updated = applyVipProfileEnhancements({
+        ...updated,
+        ...session,
+        isLoggedIn: true,
+        gender: gender || updated.gender,
+        fontStyle: fontStyle || updated.fontStyle,
+      });
       setSyncError(null);
     } catch (error) {
-      updated = { ...loadAccountProfile(session.id), ...session, isLoggedIn: true };
+      updated = applyVipProfileEnhancements({
+        ...loadAccountProfile(session.id),
+        ...session,
+        isLoggedIn: true,
+      });
       setSyncError(error instanceof Error ? error.message : 'Не удалось загрузить профиль.');
     }
     setProfile(updated);
@@ -1197,6 +1207,7 @@ export default function Home() {
               setIsChannelModalOpen(true);
             }}
             onResetLessonProgress={handleResetLessonProgress}
+            onOpenAdminTutor={isMainAdmin(profile) ? () => setIsAdminTutorOpen(true) : undefined}
             accessRules={accessRules}
             isEarlyAccessFree={isEarlyAccessFreeStatus}
           />
@@ -1299,6 +1310,7 @@ export default function Home() {
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenSubscription={() => setIsSubscriptionModalOpen(true)}
         onOpenFeedback={() => handleOpenFeedback()}
+        onOpenAdminTutor={isMainAdmin(profile) ? () => setIsAdminTutorOpen(true) : undefined}
         showFloatingFeedback={showFloatingFeedback}
         onToggleFloatingFeedback={handleToggleFloatingFeedback}
         onLogout={handleLogout}

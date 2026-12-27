@@ -1,5 +1,5 @@
 // Ulpana Hebrew - PWA Service Worker
-const CACHE_NAME = 'ulpana-hebrew-v4';
+const CACHE_NAME = 'ulpana-hebrew-v5';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -55,10 +55,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-First with Cache Fallback for HTML navigations
+  // Network-First with Cache Fallback for HTML navigations (bypass stale HTTP cache on updates)
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           if (response && response.status === 200 && request.url.startsWith('http')) {
             const responseClone = response.clone();

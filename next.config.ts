@@ -4,10 +4,21 @@ const nextConfig: NextConfig = {
   // Separate local verification artifacts from a preview already served by an IDE.
   distDir: process.env.ULPANA_BUILD_DIR || '.next',
   async headers() {
-    return [{ source: '/:path*', headers: [
-      { key: 'Referrer-Policy', value: 'no-referrer' },
-      { key: 'X-Content-Type-Options', value: 'nosniff' },
-    ] }];
+    return [
+      {
+        source: '/sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+        ],
+      },
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+        ],
+      },
+    ];
   },
   async redirects() {
     return [
