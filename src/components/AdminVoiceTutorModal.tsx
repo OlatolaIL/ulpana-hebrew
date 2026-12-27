@@ -1,0 +1,1407 @@
+'use client';
+
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  Mic,
+  MicOff,
+  Volume2,
+  X,
+  RotateCcw,
+  Sparkles,
+  BookOpen,
+  CheckCircle2,
+  Pause,
+  Play,
+  Send,
+  Radio,
+  Cpu,
+} from 'lucide-react';
+import { UserProfile, Word, PartOfSpeech } from '@/types';
+import { isMainAdmin } from '@/lib/vipUsers';
+import { getLessonById, LESSONS_CATALOG } from '@/data/lessonsData';
+import {
+  speakHebrew,
+  speakRussian,
+  stopSpeech,
+  getStudioAudioForWord,
+  getCuratedSentenceAudio,
+} from '@/lib/speech';
+import { stripNikkud, tokenizeText } from '@/lib/transcription';
+import {
+  addWordToPersonalDict,
+  markLessonTabCompleted,
+  loadUserProfile,
+} from '@/lib/storage';
+import { computeFrameRmsDb, encodePcmChunksToWav } from '@/lib/wavEncoder';
+import { WordLookupModal } from './WordLookupModal';
+
+export interface AdminVoiceTutorModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  userProfile: UserProfile;
+  initialLessonId?: number;
+  onSelectLesson?: (lessonId: number) => void;
+  onUpdateProfile?: (updated: UserProfile) => void;
+}
+
+type TutorPhase =
+  | 'idle'
+  | 'connecting'
+  | 'speaking'
+  | 'listening'
+  | 'recording'
+  | 'thinking'
+  | 'paused'
+  | 'error';
+
+type TutorModelId =
+  | 'gemini-helium-low'
+  | 'gemini-4-carbon-low'
+  | 'claude-sonnet-5-5-low';
+
+interface SpeechSegment {
+  lang: 'ru' | 'he';
+  text: string;
+  audioBase64?: string;
+  audioMime?: string;
+}
+
+interface TutorAction {
+  type: 'select_lesson' | 'complete_stage' | 'add_vocab' | 'set_speed' | 'end_session';
+  lessonId?: number;
+  stage?: string;
+  hebrew?: string;
+  hebrewPlain?: string;
+  transcription?: string;
+  translation?: string;
+  partOfSpeech?: PartOfSpeech;
+  root?: string;
+  rate?: number;
+}
+
+interface TutorTurnResponse {
+  ok?: boolean;
+  silentOrNoise?: boolean;
+  heardTranscript?: string;
+  mode?: string;
+  speechSegments?: SpeechSegment[];
+  displayHebrew?: string;
+  displayTranscription?: string;
+  displayTranslation?: string;
+  pronunciationNote?: string | null;
+  actions?: TutorAction[];
+  error?: string;
+  _meta?: {
+    latencyMs?: number;
+    model?: string;
+    turn?: number;
+  };
+}
+
+interface BridgeCredentials {
+  bridgeUrl: string;
+  token: string;
+  expiresAt: number;
+}
+
+// Короткий мягкий 10-мс тихий WAV для разблокировки HTMLAudioElement на iOS Safari / Android в момент клика
+const SILENT_UNLOCK_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
+  isOpen,
+  onClose,
+  userProfile,
+  initialLessonId = 1,
+  onSelectLesson,
+  onUpdateProfile,
+}) => {
+  const isAdmin = isMainAdmin(userProfile);
+
+  const [phase, setPhase] = useState<TutorPhase>('idle');
+  const [lessonId, setLessonId] = useState<number>(initialLessonId || 1);
+  const [selectedModel, setSelectedModel] = useState<TutorModelId>('gemini-helium-low');
+  const [startMode, setStartMode] = useState<'teach' | 'roleplay'>('teach');
+  const [bargeInEnabled, setBargeInEnabled] = useState<boolean>(true);
+
+  const [displayHebrew, setDisplayHebrew] = useState<string>('');
+  const [displayTranscription, setDisplayTranscription] = useState<string>('');
+  const [displayTranslation, setDisplayTranslation] = useState<string>('');
+  const [pronunciationNote, setPronunciationNote] = useState<string | null>(null);
+  const [heardTranscript, setHeardTranscript] = useState<string>('');
+  const [activeCaption, setActiveCaption] = useState<string>('');
+  const [actionToast, setActionToast] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [voiceLevel, setVoiceLevel] = useState<number>(0);
+  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
+  const [manualText, setManualText] = useState<string>('');
+  const [lookupWord, setLookupWord] = useState<string | null>(null);
+  const [wakeLockActive, setWakeLockActive] = useState<boolean>(false);
+
+  // Refs для работы аудио-цикла без устаревших замыканий
+  const phaseRef = useRef<TutorPhase>('idle');
+  const lessonIdRef = useRef<number>(initialLessonId || 1);
+  const modelRef = useRef<TutorModelId>('gemini-helium-low');
+  const profileRef = useRef<UserProfile>(userProfile);
+  const bargeInEnabledRef = useRef<boolean>(true);
+  const credsRef = useRef<BridgeCredentials | null>(null);
+  const playbackEpochRef = useRef<number>(0);
+  const persistentAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeObjectUrlRef = useRef<string | null>(null);
+  const wakeLockRef = useRef<any>(null);
+
+  // Web Audio / Microphone VAD refs
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const muteGainRef = useRef<GainNode | null>(null);
+
+  // Буферы VAD и записи реплики
+  const preRollChunksRef = useRef<Float32Array[]>([]);
+  const activeTurnChunksRef = useRef<Float32Array[]>([]);
+  const ambientFloorDbRef = useRef<number>(-50);
+  const consecutiveSpeechFramesRef = useRef<number>(0);
+  const consecutiveBargeFramesRef = useRef<number>(0);
+  const voicedFramesInTurnRef = useRef<number>(0);
+  const silenceStartMsRef = useRef<number | null>(null);
+  const recordingStartMsRef = useRef<number>(0);
+  const submitTurnCallbackRef = useRef<((blob: Blob) => void) | null>(null);
+
+  useEffect(() => {
+    profileRef.current = userProfile;
+  }, [userProfile]);
+
+  useEffect(() => {
+    bargeInEnabledRef.current = bargeInEnabled;
+  }, [bargeInEnabled]);
+
+  useEffect(() => {
+    modelRef.current = selectedModel;
+  }, [selectedModel]);
+
+  useEffect(() => {
+    if (isOpen && phase === 'idle' && initialLessonId) {
+      setLessonId(initialLessonId);
+      lessonIdRef.current = initialLessonId;
+    }
+  }, [isOpen, initialLessonId, phase]);
+
+  const setPhaseSync = useCallback((next: TutorPhase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
+
+  const showToast = useCallback((msg: string) => {
+    setActionToast(msg);
+    setTimeout(() => {
+      setActionToast((prev) => (prev === msg ? null : prev));
+    }, 4000);
+  }, []);
+
+  // Wake Lock для работы с телефоном без касания экрана
+  const acquireWakeLock = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    try {
+      if (wakeLockRef.current) return;
+      const sentinel = await (navigator as any).wakeLock.request('screen');
+      wakeLockRef.current = sentinel;
+      setWakeLockActive(true);
+      sentinel.addEventListener?.('release', () => {
+        if (wakeLockRef.current === sentinel) {
+          wakeLockRef.current = null;
+          setWakeLockActive(false);
+        }
+      });
+    } catch {
+      setWakeLockActive(false);
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(async () => {
+    if (wakeLockRef.current) {
+      try {
+        await wakeLockRef.current.release();
+      } catch {}
+      wakeLockRef.current = null;
+    }
+    setWakeLockActive(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onVis = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        phaseRef.current !== 'idle' &&
+        phaseRef.current !== 'paused'
+      ) {
+        void acquireWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [isOpen, acquireWakeLock]);
+
+  // Остановка текущего воспроизведения учителя (при Barge-In, паузе или выходе)
+  const stopTeacherAudio = useCallback(() => {
+    playbackEpochRef.current += 1;
+    stopSpeech();
+    const audioEl = persistentAudioRef.current;
+    if (audioEl) {
+      try {
+        audioEl.onended = null;
+        audioEl.onerror = null;
+        audioEl.pause();
+      } catch {}
+    }
+    if (activeObjectUrlRef.current) {
+      try {
+        URL.revokeObjectURL(activeObjectUrlRef.current);
+      } catch {}
+      activeObjectUrlRef.current = null;
+    }
+  }, []);
+
+  // Полная очистка микрофона и AudioContext
+  const teardownMicrophone = useCallback(() => {
+    if (processorRef.current) {
+      try {
+        processorRef.current.onaudioprocess = null;
+        processorRef.current.disconnect();
+      } catch {}
+      processorRef.current = null;
+    }
+    if (sourceNodeRef.current) {
+      try {
+        sourceNodeRef.current.disconnect();
+      } catch {}
+      sourceNodeRef.current = null;
+    }
+    if (muteGainRef.current) {
+      try {
+        muteGainRef.current.disconnect();
+      } catch {}
+      muteGainRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try {
+        void audioCtxRef.current.close();
+      } catch {}
+      audioCtxRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      try {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      } catch {}
+      mediaStreamRef.current = null;
+    }
+    preRollChunksRef.current = [];
+    activeTurnChunksRef.current = [];
+    setVoiceLevel(0);
+  }, []);
+
+  const shutdownAll = useCallback(() => {
+    stopTeacherAudio();
+    teardownMicrophone();
+    void releaseWakeLock();
+    setPhaseSync('idle');
+    setActiveCaption('');
+  }, [stopTeacherAudio, teardownMicrophone, releaseWakeLock, setPhaseSync]);
+
+  useEffect(() => {
+    if (!isOpen && phaseRef.current !== 'idle') {
+      shutdownAll();
+    }
+  }, [isOpen, shutdownAll]);
+
+  useEffect(() => {
+    return () => {
+      stopTeacherAudio();
+      teardownMicrophone();
+      void releaseWakeLock();
+    };
+  }, [stopTeacherAudio, teardownMicrophone, releaseWakeLock]);
+
+  // Получение / автообновление короткоживущего токена моста
+  const ensureBridgeCredentials = useCallback(async (): Promise<BridgeCredentials> => {
+    const cur = credsRef.current;
+    if (cur && cur.expiresAt - Date.now() > 5 * 60 * 1000) {
+      return cur;
+    }
+    const res = await fetch('/api/admin/tutor/token', {
+      method: 'POST',
+      cache: 'no-store',
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok || !data.token || !data.bridgeUrl) {
+      throw new Error(data.error || 'Не удалось получить токен голосового учителя');
+    }
+    const fresh: BridgeCredentials = {
+      bridgeUrl: data.bridgeUrl,
+      token: data.token,
+      expiresAt: data.expiresAt,
+    };
+    credsRef.current = fresh;
+    return fresh;
+  }, []);
+
+  // Запрос нейро-аудио сегмента с Hetzner (для сегментов, не предсинтезированных inline)
+  const fetchSegmentTtsBase64 = useCallback(
+    async (seg: SpeechSegment): Promise<string | null> => {
+      if (seg.audioBase64) return seg.audioBase64;
+      try {
+        const creds = await ensureBridgeCredentials();
+        const res = await fetch(`${creds.bridgeUrl}/tts`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${creds.token}`,
+          },
+          body: JSON.stringify({ lang: seg.lang, text: seg.text }),
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        return data.ok && data.audioBase64 ? (data.audioBase64 as string) : null;
+      } catch {
+        return null;
+      }
+    },
+    [ensureBridgeCredentials]
+  );
+
+  // Воспроизведение одного MP3 URL или Base64 через разблокированный persistentAudioRef
+  const playUrlOnPersistentAudio = useCallback(
+    (srcUrl: string, rate: number, epoch: number, revokeAfter: boolean): Promise<boolean> => {
+      return new Promise((resolve) => {
+        if (playbackEpochRef.current !== epoch) {
+          if (revokeAfter) {
+            try {
+              URL.revokeObjectURL(srcUrl);
+            } catch {}
+          }
+          resolve(false);
+          return;
+        }
+        const audioEl = persistentAudioRef.current;
+        if (!audioEl) {
+          if (revokeAfter) {
+            try {
+              URL.revokeObjectURL(srcUrl);
+            } catch {}
+          }
+          resolve(false);
+          return;
+        }
+
+        if (activeObjectUrlRef.current) {
+          try {
+            URL.revokeObjectURL(activeObjectUrlRef.current);
+          } catch {}
+          activeObjectUrlRef.current = null;
+        }
+        if (revokeAfter) {
+          activeObjectUrlRef.current = srcUrl;
+        }
+
+        let settled = false;
+        const finish = (ok: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(safetyTimer);
+          audioEl.onended = null;
+          audioEl.onerror = null;
+          if (revokeAfter && activeObjectUrlRef.current === srcUrl) {
+            try {
+              URL.revokeObjectURL(srcUrl);
+            } catch {}
+            activeObjectUrlRef.current = null;
+          }
+          resolve(ok);
+        };
+
+        const safetyTimer = setTimeout(() => finish(true), 28000);
+
+        audioEl.onended = () => finish(true);
+        audioEl.onerror = () => finish(false);
+        audioEl.src = srcUrl;
+        // R-17: строго соблюдаем скорость речи из профиля пользователя
+        audioEl.playbackRate = Math.max(0.55, Math.min(1.4, rate));
+
+        const p = audioEl.play();
+        if (p !== undefined) {
+          p.catch(() => finish(false));
+        }
+      });
+    },
+    []
+  );
+
+  // Воспроизведение всех двуязычных сегментов ответа учителя с параллельным префетчем
+  const playTeacherSegments = useCallback(
+    async (segments: SpeechSegment[], shouldEndAfter: boolean) => {
+      const epoch = ++playbackEpochRef.current;
+      if (!segments || segments.length === 0) {
+        if (shouldEndAfter) {
+          shutdownAll();
+        } else if (phaseRef.current !== 'paused' && phaseRef.current !== 'idle') {
+          setPhaseSync('listening');
+        }
+        return;
+      }
+
+      setPhaseSync('speaking');
+      consecutiveBargeFramesRef.current = 0;
+
+      // Запускаем фоновый префетч нейро-TTS для сегментов без inline audioBase64
+      const prefetchPromises: Array<Promise<string | null>> = segments.map((seg, idx) => {
+        if (seg.audioBase64) return Promise.resolve(seg.audioBase64);
+        // Проверяем студийное аудио сленга/слов (R-24) — для них серверный TTS не нужен
+        if (seg.lang === 'he') {
+          const clean = stripNikkud(seg.text).trim();
+          const studioHit = !clean.includes(' ')
+            ? getStudioAudioForWord(seg.text)
+            : getCuratedSentenceAudio(seg.text, 'male');
+          if (studioHit) return Promise.resolve(null);
+        }
+        // Слегка разносим старт запросов (idx * 80мс), чтобы не упираться в лимит сокетов
+        return new Promise<string | null>((res) => {
+          setTimeout(() => {
+            if (playbackEpochRef.current !== epoch) {
+              res(null);
+              return;
+            }
+            fetchSegmentTtsBase64(seg).then(res);
+          }, idx * 80);
+        });
+      });
+
+      for (let i = 0; i < segments.length; i++) {
+        if (playbackEpochRef.current !== epoch) return;
+        const seg = segments[i];
+        setActiveCaption(seg.text);
+
+        // R-17: читаем актуальную скорость речи из профиля на каждом сегменте
+        const userRate = profileRef.current.speechRate || 1.0;
+
+        let playedOk = false;
+
+        // 1. Приоритет студийного аудио для одиночных слов и сленга на иврите (R-24)
+        if (seg.lang === 'he') {
+          const clean = stripNikkud(seg.text).trim();
+          const studioUrl = !clean.includes(' ')
+            ? getStudioAudioForWord(seg.text)
+            : getCuratedSentenceAudio(seg.text, 'male');
+          if (studioUrl) {
+            playedOk = await playUrlOnPersistentAudio(studioUrl, userRate, epoch, false);
+          }
+        }
+
+        // 2. Нейро-голос учителя с Hetzner (AvriNeural / DmitryNeural)
+        if (!playedOk && playbackEpochRef.current === epoch) {
+          const b64 = await prefetchPromises[i];
+          if (b64 && playbackEpochRef.current === epoch) {
+            try {
+              const binary = atob(b64);
+              const bytes = new Uint8Array(binary.length);
+              for (let k = 0; k < binary.length; k++) {
+                bytes[k] = binary.charCodeAt(k);
+              }
+              const blob = new Blob([bytes], { type: seg.audioMime || 'audio/mpeg' });
+              const objUrl = URL.createObjectURL(blob);
+              playedOk = await playUrlOnPersistentAudio(objUrl, userRate, epoch, true);
+            } catch {
+              playedOk = false;
+            }
+          }
+        }
+
+        // 3. Надёжный браузерный фолбэк с соблюдением R-17 (speechRate + male teacher gender)
+        if (!playedOk && playbackEpochRef.current === epoch) {
+          if (seg.lang === 'he') {
+            await speakHebrew(seg.text, {
+              rate: profileRef.current.speechRate || 0.7,
+              gender: 'male',
+            });
+          } else {
+            await speakRussian(seg.text, {
+              rate: Math.min(1.25, Math.max(0.7, userRate)),
+            });
+          }
+        }
+      }
+
+      if (playbackEpochRef.current !== epoch) return;
+      setActiveCaption('');
+
+      if (shouldEndAfter) {
+        shutdownAll();
+        onClose();
+        return;
+      }
+
+      if (phaseRef.current === 'speaking') {
+        preRollChunksRef.current = [];
+        activeTurnChunksRef.current = [];
+        consecutiveSpeechFramesRef.current = 0;
+        silenceStartMsRef.current = null;
+        setPhaseSync('listening');
+      }
+    },
+    [
+      fetchSegmentTtsBase64,
+      playUrlOnPersistentAudio,
+      setPhaseSync,
+      shutdownAll,
+      onClose,
+    ]
+  );
+
+  // Выполнение голосовых команд управления порталом (actions)
+  const executeTutorActions = useCallback(
+    (actions?: TutorAction[]): boolean => {
+      if (!Array.isArray(actions) || actions.length === 0) return false;
+      let shouldEnd = false;
+
+      for (const act of actions) {
+        if (!act || typeof act !== 'object') continue;
+
+        if (act.type === 'select_lesson' && act.lessonId) {
+          const nextId = Math.max(1, Math.min(100, Number(act.lessonId)));
+          lessonIdRef.current = nextId;
+          setLessonId(nextId);
+          onSelectLesson?.(nextId);
+          const lInfo = getLessonById(nextId);
+          showToast(`Переход к уроку ${nextId}: ${lInfo.titleRussian}`);
+        } else if (act.type === 'complete_stage') {
+          const targetLesson = Number(act.lessonId || lessonIdRef.current);
+          const stage = act.stage || 'chat';
+          const updated = markLessonTabCompleted(targetLesson, stage);
+          profileRef.current = updated;
+          onUpdateProfile?.(updated);
+          showToast(`Этап «${stage}» урока ${targetLesson} засчитан!`);
+        } else if (act.type === 'add_vocab' && act.hebrew) {
+          const added: Word = addWordToPersonalDict({
+            hebrew: act.hebrew,
+            hebrewPlain: act.hebrewPlain || stripNikkud(act.hebrew),
+            transcription: act.transcription || '',
+            translation: act.translation || 'новое слово',
+            partOfSpeech: act.partOfSpeech || 'other',
+            root: act.root || undefined,
+            lessonId: lessonIdRef.current,
+          });
+          const refreshed = loadUserProfile();
+          profileRef.current = refreshed;
+          onUpdateProfile?.(refreshed);
+          showToast(`В личный словарь: ${added.hebrew} — ${added.translation}`);
+        } else if (act.type === 'set_speed' && typeof act.rate === 'number') {
+          const nextRate = Math.max(0.6, Math.min(1.25, Number(act.rate)));
+          const updated: UserProfile = {
+            ...profileRef.current,
+            speechRate: nextRate,
+          };
+          profileRef.current = updated;
+          onUpdateProfile?.(updated);
+          showToast(`Скорость речи: ${nextRate.toFixed(2)}×`);
+        } else if (act.type === 'end_session') {
+          shouldEnd = true;
+        }
+      }
+
+      return shouldEnd;
+    },
+    [onSelectLesson, onUpdateProfile, showToast]
+  );
+
+  // Обработка ответа от демона ИИ-Учителя на Hetzner
+  const applyTutorResponse = useCallback(
+    async (data: TutorTurnResponse) => {
+      if (data._meta?.latencyMs) {
+        setLastLatencyMs(data._meta.latencyMs);
+      }
+
+      // Если агент определил, что на записи был только кашель/шум/тишина — возвращаемся в прослушивание без лишних реплик
+      if (data.silentOrNoise) {
+        if (phaseRef.current !== 'paused' && phaseRef.current !== 'idle') {
+          setPhaseSync('listening');
+        }
+        return;
+      }
+
+      if (data.heardTranscript) {
+        setHeardTranscript(data.heardTranscript);
+      }
+      if (data.displayHebrew !== undefined) {
+        setDisplayHebrew(data.displayHebrew || '');
+      }
+      if (data.displayTranscription !== undefined) {
+        setDisplayTranscription(data.displayTranscription || '');
+      }
+      if (data.displayTranslation !== undefined) {
+        setDisplayTranslation(data.displayTranslation || '');
+      }
+      setPronunciationNote(data.pronunciationNote || null);
+
+      const shouldEnd = executeTutorActions(data.actions);
+      await playTeacherSegments(data.speechSegments || [], shouldEnd);
+    },
+    [executeTutorActions, playTeacherSegments, setPhaseSync]
+  );
+
+  // Отправка записанной голосовой реплики (.wav) на Hetzner
+  const submitAudioTurn = useCallback(
+    async (wavBlob: Blob) => {
+      if (phaseRef.current === 'idle' || phaseRef.current === 'paused') return;
+      setPhaseSync('thinking');
+      setErrorMessage(null);
+
+      try {
+        const creds = await ensureBridgeCredentials();
+        const form = new FormData();
+        form.append('audio', wavBlob, 'turn.wav');
+        form.append(
+          'meta',
+          JSON.stringify({
+            lessonId: lessonIdRef.current,
+            model: modelRef.current,
+            speechRate: profileRef.current.speechRate || 1.0,
+          })
+        );
+
+        const res = await fetch(`${creds.bridgeUrl}/turn`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${creds.token}`,
+          },
+          body: form,
+        });
+        const data = (await res.json()) as TutorTurnResponse;
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || `Ошибка сервера учителя (${res.status})`);
+        }
+        await applyTutorResponse(data);
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Ошибка связи с голосовым учителем');
+        setPhaseSync('listening');
+      }
+    },
+    [ensureBridgeCredentials, applyTutorResponse, setPhaseSync]
+  );
+
+  useEffect(() => {
+    submitTurnCallbackRef.current = (blob: Blob) => {
+      void submitAudioTurn(blob);
+    };
+  }, [submitAudioTurn]);
+
+  // Отправка текстовой реплики (резервный тихий ввод, если вокруг очень шумно)
+  const submitTextTurn = useCallback(
+    async (e?: React.FormEvent) => {
+      e?.preventDefault();
+      const txt = manualText.trim();
+      if (!txt) return;
+      setManualText('');
+      stopTeacherAudio();
+      setHeardTranscript(txt);
+      setPhaseSync('thinking');
+      setErrorMessage(null);
+
+      try {
+        const creds = await ensureBridgeCredentials();
+        const res = await fetch(`${creds.bridgeUrl}/turn`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${creds.token}`,
+          },
+          body: JSON.stringify({
+            lessonId: lessonIdRef.current,
+            model: modelRef.current,
+            textOverride: txt,
+          }),
+        });
+        const data = (await res.json()) as TutorTurnResponse;
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || `Ошибка сервера (${res.status})`);
+        }
+        await applyTutorResponse(data);
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Ошибка отправки реплики');
+        setPhaseSync('listening');
+      }
+    },
+    [manualText, stopTeacherAudio, setPhaseSync, ensureBridgeCredentials, applyTutorResponse]
+  );
+
+  // Принудительная финализация текущей записи (если ученик нажал на орб, не дожидаясь 1.2с паузы)
+  const finalizeCurrentRecordingNow = useCallback(() => {
+    const ctx = audioCtxRef.current;
+    if (!ctx || activeTurnChunksRef.current.length === 0) return;
+
+    const chunks = activeTurnChunksRef.current;
+    const voicedFrames = voicedFramesInTurnRef.current;
+    activeTurnChunksRef.current = [];
+    voicedFramesInTurnRef.current = 0;
+    silenceStartMsRef.current = null;
+    consecutiveSpeechFramesRef.current = 0;
+
+    const encoded = encodePcmChunksToWav(chunks, ctx.sampleRate, 16000);
+    // Audio Energy Gate: отсекаем короткие случайные щелчки и вздохи (< 380мс или тише -36 dBFS)
+    if (encoded.durationMs < 380 || encoded.peakDb < -36 || voicedFrames < 4) {
+      setPhaseSync('listening');
+      return;
+    }
+    submitTurnCallbackRef.current?.(encoded.blob);
+  }, [setPhaseSync]);
+
+  // Запуск постоянного микрофона с Web Audio VAD + Pre-Roll + Barge-In
+  const initContinuousMicrophone = useCallback(async () => {
+    if (mediaStreamRef.current && audioCtxRef.current) {
+      if (audioCtxRef.current.state === 'suspended') {
+        await audioCtxRef.current.resume();
+      }
+      return;
+    }
+
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
+    });
+    mediaStreamRef.current = stream;
+
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    const ctx: AudioContext = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    audioCtxRef.current = ctx;
+
+    const source = ctx.createMediaStreamSource(stream);
+    sourceNodeRef.current = source;
+
+    // 2048 сэмплов @ 48kHz ≈ 42.6 мс на фрейм
+    const processor = ctx.createScriptProcessor(2048, 1, 1);
+    processorRef.current = processor;
+
+    const muteGain = ctx.createGain();
+    muteGain.gain.value = 0;
+    muteGainRef.current = muteGain;
+
+    source.connect(processor);
+    processor.connect(muteGain);
+    muteGain.connect(ctx.destination);
+
+    const maxPreRollFrames = Math.max(8, Math.round((0.42 * ctx.sampleRate) / 2048)); // ~420 мс pre-roll
+
+    processor.onaudioprocess = (ev: AudioProcessingEvent) => {
+      const curPhase = phaseRef.current;
+      if (curPhase === 'idle' || curPhase === 'paused' || curPhase === 'connecting' || curPhase === 'thinking') {
+        return;
+      }
+
+      const input = ev.inputBuffer.getChannelData(0);
+      const copy = new Float32Array(input.length);
+      copy.set(input);
+
+      const { rmsDb } = computeFrameRmsDb(copy);
+      // Визуальный уровень микрофона 0..1
+      const normLevel = Math.max(0, Math.min(1, (rmsDb + 55) / 42));
+      setVoiceLevel(normLevel);
+
+      // 1. Режим Barge-In во время речи учителя: если ученик громко заговорил поверх (> -21 dBFS ~400мс)
+      if (curPhase === 'speaking') {
+        preRollChunksRef.current.push(copy);
+        if (preRollChunksRef.current.length > maxPreRollFrames) {
+          preRollChunksRef.current.shift();
+        }
+
+        if (bargeInEnabledRef.current && rmsDb > -21) {
+          consecutiveBargeFramesRef.current += 1;
+          if (consecutiveBargeFramesRef.current >= 9) {
+            // Мгновенно прерываем голос учителя и переходим к записи вопроса ученика!
+            consecutiveBargeFramesRef.current = 0;
+            stopTeacherAudio();
+            activeTurnChunksRef.current = [...preRollChunksRef.current];
+            preRollChunksRef.current = [];
+            voicedFramesInTurnRef.current = 6;
+            recordingStartMsRef.current = Date.now();
+            silenceStartMsRef.current = null;
+            setPhaseSync('recording');
+          }
+        } else {
+          consecutiveBargeFramesRef.current = Math.max(0, consecutiveBargeFramesRef.current - 1);
+        }
+        return;
+      }
+
+      // 2. Режим ожидания речи ученика ('listening')
+      if (curPhase === 'listening') {
+        preRollChunksRef.current.push(copy);
+        if (preRollChunksRef.current.length > maxPreRollFrames) {
+          preRollChunksRef.current.shift();
+        }
+
+        const speechStartThreshold = Math.max(-38, Math.min(-25, ambientFloorDbRef.current + 10));
+        if (rmsDb >= speechStartThreshold) {
+          consecutiveSpeechFramesRef.current += 1;
+          if (consecutiveSpeechFramesRef.current >= 3) {
+            // Началась речь ученика! Подклеиваем 420 мс pre-roll, чтобы не съесть первый слог
+            activeTurnChunksRef.current = [...preRollChunksRef.current];
+            preRollChunksRef.current = [];
+            voicedFramesInTurnRef.current = consecutiveSpeechFramesRef.current;
+            consecutiveSpeechFramesRef.current = 0;
+            recordingStartMsRef.current = Date.now();
+            silenceStartMsRef.current = null;
+            setPhaseSync('recording');
+          }
+        } else {
+          consecutiveSpeechFramesRef.current = 0;
+          // Плавная адаптация шумового порога комнаты
+          ambientFloorDbRef.current = ambientFloorDbRef.current * 0.96 + Math.max(-58, rmsDb) * 0.04;
+        }
+        return;
+      }
+
+      // 3. Активная запись реплики ученика ('recording')
+      if (curPhase === 'recording') {
+        activeTurnChunksRef.current.push(copy);
+        const now = Date.now();
+        const speechKeepThreshold = Math.max(-41, Math.min(-28, ambientFloorDbRef.current + 7));
+
+        if (rmsDb >= speechKeepThreshold) {
+          voicedFramesInTurnRef.current += 1;
+          silenceStartMsRef.current = null;
+        } else {
+          if (silenceStartMsRef.current === null) {
+            silenceStartMsRef.current = now;
+          } else if (now - silenceStartMsRef.current >= 1250) {
+            // 1.25 секунды естественной паузы — автоматически отправляем реплику без нажатия кнопок!
+            finalizeCurrentRecordingNow();
+            return;
+          }
+        }
+
+        // Защитный потолок длины одной реплики (22 секунды)
+        if (now - recordingStartMsRef.current >= 22000) {
+          finalizeCurrentRecordingNow();
+        }
+      }
+    };
+  }, [finalizeCurrentRecordingNow, setPhaseSync, stopTeacherAudio]);
+
+  // Единый клик старта Hands-Free урока (разблокирует звук, WakeLock, микрофон и вызывает учителя)
+  const startHandsFreeSession = useCallback(
+    async (overrideLessonId?: number) => {
+      const targetLesson = overrideLessonId ?? lessonIdRef.current;
+      lessonIdRef.current = targetLesson;
+      setLessonId(targetLesson);
+      setErrorMessage(null);
+
+      // 1. Строго синхронная разблокировка звука в стеке клика (iOS Safari / Android Chrome invariant)
+      try {
+        if (!persistentAudioRef.current) {
+          persistentAudioRef.current = new Audio();
+        }
+        persistentAudioRef.current.src = SILENT_UNLOCK_WAV;
+        persistentAudioRef.current.play().catch(() => {});
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance('');
+          u.volume = 0;
+          window.speechSynthesis.speak(u);
+        }
+      } catch {}
+
+      setPhaseSync('connecting');
+
+      try {
+        await Promise.all([acquireWakeLock(), initContinuousMicrophone()]);
+        const creds = await ensureBridgeCredentials();
+
+        const prof = profileRef.current;
+        const lessonProg = prof.lessonProgress?.[targetLesson]?.completedTabs || [];
+        const recentVocab = (prof.personalVocabulary || [])
+          .slice(0, 12)
+          .map((w) => w.hebrew);
+
+        const res = await fetch(`${creds.bridgeUrl}/session/start`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${creds.token}`,
+          },
+          body: JSON.stringify({
+            lessonId: targetLesson,
+            model: modelRef.current,
+            reset: true,
+            mode: startMode,
+            profileSummary: {
+              name: prof.name || 'Азриэль',
+              completedLessonsCount: (prof.completedLessons || []).length,
+              completedTabsForLesson: lessonProg,
+              recentVocab,
+            },
+          }),
+        });
+
+        const data = (await res.json()) as TutorTurnResponse;
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || `Не удалось запустить урок (${res.status})`);
+        }
+        await applyTutorResponse(data);
+      } catch (err: any) {
+        setErrorMessage(
+          err?.name === 'NotAllowedError'
+            ? 'Разрешите доступ к микрофону в браузере для голосового общения с учителем.'
+            : err?.message || 'Не удалось подключиться к ИИ-Учителю на Hetzner.'
+        );
+        setPhaseSync('error');
+      }
+    },
+    [
+      acquireWakeLock,
+      initContinuousMicrophone,
+      ensureBridgeCredentials,
+      startMode,
+      applyTutorResponse,
+      setPhaseSync,
+    ]
+  );
+
+  const togglePause = useCallback(() => {
+    if (phase === 'paused') {
+      setPhaseSync('listening');
+      void acquireWakeLock();
+    } else {
+      stopTeacherAudio();
+      activeTurnChunksRef.current = [];
+      setPhaseSync('paused');
+    }
+  }, [phase, setPhaseSync, acquireWakeLock, stopTeacherAudio]);
+
+  if (!isOpen || !isAdmin) return null;
+
+  const currentLesson = getLessonById(lessonId);
+  const renderedHebrew = userProfile.showNikkud
+    ? displayHebrew
+    : stripNikkud(displayHebrew);
+  const hebrewTokens = tokenizeText(renderedHebrew);
+
+  const statusLabel =
+    phase === 'idle'
+      ? 'Готов начать голосовое занятие без рук'
+      : phase === 'connecting'
+      ? 'Подключаю ИИ-Учителя Аври (Hetzner)...'
+      : phase === 'speaking'
+      ? 'Говорит учитель Аври (можно перебить голосом)'
+      : phase === 'listening'
+      ? 'Слушаю вас — просто говорите вслух...'
+      : phase === 'recording'
+      ? 'Слышу вас... (пауза 1.2с отправит ответ)'
+      : phase === 'thinking'
+      ? 'Аври обдумывает ваш ответ...'
+      : phase === 'paused'
+      ? 'На паузе — микрофон временно приглушён'
+      : 'Ошибка подключения';
+
+  const orbScaleClass =
+    phase === 'recording'
+      ? 'scale-110 ring-8 ring-emerald-500/30 bg-gradient-to-tr from-emerald-600 to-teal-400'
+      : phase === 'speaking'
+      ? 'scale-105 ring-8 ring-blue-500/30 bg-gradient-to-tr from-blue-600 to-indigo-500 animate-pulse'
+      : phase === 'listening'
+      ? 'scale-100 ring-4 ring-emerald-500/20 bg-gradient-to-tr from-zinc-800 to-zinc-700 hover:from-zinc-700 hover:to-zinc-600'
+      : phase === 'thinking' || phase === 'connecting'
+      ? 'scale-95 ring-4 ring-amber-500/30 bg-gradient-to-tr from-amber-600 to-orange-500 animate-pulse'
+      : 'scale-100 bg-gradient-to-tr from-blue-600 to-indigo-600 hover:scale-105';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Личный голосовой ИИ-Учитель иврита"
+      className="fixed inset-0 z-50 flex flex-col bg-zinc-950 text-zinc-50 overflow-y-auto"
+    >
+      {/* Верхняя панель управления */}
+      <div className="shrink-0 border-b border-zinc-800/80 bg-zinc-900/70 backdrop-blur-md px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-500 to-blue-600 flex items-center justify-center text-white shadow-md shrink-0">
+            <Radio className="w-4.5 h-4.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="font-extrabold text-sm sm:text-base tracking-tight text-white truncate">
+                ИИ-Учитель Аври · Hands-Free
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                Hetzner Agent
+              </span>
+              {wakeLockActive && (
+                <span
+                  className="hidden sm:inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30"
+                  title="Экран не погаснет во время голосового урока"
+                >
+                  Экран активен
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-zinc-400 truncate">
+              Урок {lessonId}: {currentLesson.titleRussian} ({currentLesson.titleHebrew})
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Выбор урока */}
+          <select
+            aria-label="Выбор урока для голосового занятия"
+            value={lessonId}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              setLessonId(next);
+              lessonIdRef.current = next;
+              onSelectLesson?.(next);
+              if (phase !== 'idle') {
+                void startHandsFreeSession(next);
+              }
+            }}
+            className="h-9 max-w-[160px] sm:max-w-[230px] rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-blue-500"
+          >
+            {LESSONS_CATALOG.map((l) => (
+              <option key={l.id} value={l.id}>
+                Урок {l.id}: {l.titleRussian}
+              </option>
+            ))}
+          </select>
+
+          {/* Выбор модели агента на Hetzner */}
+          <select
+            aria-label="Модель агента Antigravity на Hetzner"
+            value={selectedModel}
+            onChange={(e) => setSelectedModel(e.target.value as TutorModelId)}
+            className="hidden md:block h-9 rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-blue-500"
+            title="Модель агента Antigravity CLI на Hetzner"
+          >
+            <option value="gemini-helium-low">Helium Low (Быстрый)</option>
+            <option value="gemini-4-carbon-low">Carbon Low (Глубокий)</option>
+            <option value="claude-sonnet-5-5-low">Claude Sonnet (Ролевой)</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => {
+              shutdownAll();
+              onClose();
+            }}
+            className="w-9 h-9 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+            title="Завершить и закрыть"
+            aria-label="Закрыть голосового учителя"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Уведомление о выполненных голосовых действиях */}
+      {actionToast && (
+        <div className="mx-auto mt-3 px-4 py-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-lg">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{actionToast}</span>
+        </div>
+      )}
+
+      {/* Центральная OLED-сцена Hands-Free */}
+      <div className="flex-1 max-w-3xl w-full mx-auto px-4 py-6 flex flex-col items-center justify-between gap-6">
+        {/* Переключатели режима старта и Barge-In */}
+        <div className="w-full flex flex-wrap items-center justify-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => setStartMode('teach')}
+            className={`px-3.5 py-1.5 rounded-full font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
+              startMode === 'teach'
+                ? 'bg-blue-600/25 border-blue-500 text-blue-200'
+                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Вести по уроку</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStartMode('roleplay')}
+            className={`px-3.5 py-1.5 rounded-full font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
+              startMode === 'roleplay'
+                ? 'bg-purple-600/25 border-purple-500 text-purple-200'
+                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Сразу живой диалог</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setBargeInEnabled((v) => !v)}
+            className={`px-3.5 py-1.5 rounded-full font-semibold border transition cursor-pointer ${
+              bargeInEnabled
+                ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300'
+                : 'bg-zinc-900 border-zinc-800 text-zinc-500'
+            }`}
+            title="Позволяет прервать речь учителя своим голосом без нажатия кнопок"
+          >
+            {bargeInEnabled ? 'Перебивание голосом: ВКЛ' : 'Перебивание голосом: ВЫКЛ'}
+          </button>
+          {lastLatencyMs !== null && (
+            <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-500 flex items-center gap-1">
+              <Cpu className="w-3 h-3" />
+              <span>{(lastLatencyMs / 1000).toFixed(1)}с</span>
+            </span>
+          )}
+        </div>
+
+        {/* Крупная карточка текущей ключевой фразы урока (R-04, R-17, R-20: кликабельные слова!) */}
+        <div className="w-full rounded-3xl bg-zinc-900/80 border border-zinc-800 p-5 sm:p-7 text-center space-y-3 shadow-xl min-h-[160px] flex flex-col items-center justify-center">
+          {renderedHebrew ? (
+            <>
+              <div
+                dir="rtl"
+                className={`text-2xl sm:text-4xl font-bold leading-relaxed text-white flex flex-wrap items-center justify-center gap-x-2 gap-y-1 ${
+                  userProfile.fontStyle === 'cursive' ? 'font-cursive' : 'font-hebrew'
+                }`}
+              >
+                {hebrewTokens.map((tok) =>
+                  tok.isHebrew ? (
+                    <button
+                      key={tok.id}
+                      type="button"
+                      onClick={() => {
+                        if (phaseRef.current === 'listening' || phaseRef.current === 'speaking') {
+                          stopTeacherAudio();
+                          setPhaseSync('paused');
+                        }
+                        setLookupWord(tok.text.trim());
+                      }}
+                      className="px-1.5 py-0.5 rounded-xl hover:bg-blue-500/20 hover:text-blue-300 transition cursor-pointer underline decoration-zinc-700 underline-offset-8"
+                      title="Нажмите для разбора слова в словаре Pealim"
+                    >
+                      {tok.text}
+                    </button>
+                  ) : (
+                    <span key={tok.id}>{tok.text}</span>
+                  )
+                )}
+              </div>
+
+              {userProfile.showTranscription && displayTranscription && (
+                <p className="text-sm sm:text-base font-medium text-amber-300/90">
+                  [{displayTranscription}]
+                </p>
+              )}
+
+              {displayTranslation && (
+                <p className="text-sm sm:text-lg text-zinc-300">{displayTranslation}</p>
+              )}
+
+              <div className="pt-1 flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void speakHebrew(displayHebrew, {
+                      rate: userProfile.speechRate || 0.7,
+                      gender: 'male',
+                    });
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300 flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Volume2 className="w-3.5 h-3.5 text-blue-400" />
+                  <span>Повторить иврит</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2 max-w-md">
+              <p className="text-base sm:text-lg font-semibold text-zinc-200">
+                Положите телефон рядом или наденьте наушники
+              </p>
+              <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                Нажмите кнопку старта один раз. Дальше Аври сам поведёт вас по уроку, будет слушать ваше произношение, разыгрывать диалоги и переключать этапы по вашей голосовой команде.
+              </p>
+            </div>
+          )}
+
+          {pronunciationNote && (
+            <div className="mt-2 px-3.5 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs sm:text-sm">
+              💡 {pronunciationNote}
+            </div>
+          )}
+        </div>
+
+        {/* Центральный живой голосовой Орб */}
+        <div className="flex flex-col items-center gap-4 my-2">
+          {phase === 'idle' || phase === 'error' ? (
+            <button
+              type="button"
+              onClick={() => void startHandsFreeSession()}
+              className="px-8 py-5 rounded-full bg-gradient-to-r from-emerald-500 to-blue-600 hover:from-emerald-400 hover:to-blue-500 text-white font-extrabold text-base sm:text-lg shadow-2xl shadow-emerald-500/25 flex items-center gap-3 transition active:scale-95 cursor-pointer"
+            >
+              <Mic className="w-6 h-6" />
+              <span>Начать голосовое занятие</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-5">
+              <button
+                type="button"
+                onClick={togglePause}
+                className="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 text-zinc-200 flex items-center justify-center transition cursor-pointer"
+                title={phase === 'paused' ? 'Продолжить урок' : 'Поставить микрофон на паузу'}
+              >
+                {phase === 'paused' ? (
+                  <Play className="w-5 h-5 text-emerald-400" />
+                ) : (
+                  <Pause className="w-5 h-5 text-amber-400" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (phase === 'recording') {
+                    finalizeCurrentRecordingNow();
+                  } else if (phase === 'speaking') {
+                    stopTeacherAudio();
+                    setPhaseSync('listening');
+                  } else if (phase === 'paused') {
+                    togglePause();
+                  }
+                }}
+                className={`w-28 h-28 sm:w-32 sm:h-32 rounded-full flex flex-col items-center justify-center text-white shadow-2xl transition-all duration-200 cursor-pointer ${orbScaleClass}`}
+                title={
+                  phase === 'recording'
+                    ? 'Нажмите, чтобы отправить фразу прямо сейчас'
+                    : phase === 'speaking'
+                    ? 'Нажмите, чтобы прервать речь учителя'
+                    : 'Индикатор голосового режима Hands-Free'
+                }
+              >
+                {phase === 'paused' ? (
+                  <MicOff className="w-10 h-10 text-zinc-400" />
+                ) : phase === 'speaking' ? (
+                  <Volume2 className="w-10 h-10" />
+                ) : (
+                  <Mic className="w-10 h-10" />
+                )}
+                <span className="mt-1.5 text-[11px] font-bold uppercase tracking-wider opacity-90">
+                  {phase === 'recording'
+                    ? 'Говорите'
+                    : phase === 'listening'
+                    ? 'Слушаю'
+                    : phase === 'speaking'
+                    ? 'Аври'
+                    : phase === 'thinking'
+                    ? 'Думаю'
+                    : phase === 'paused'
+                    ? 'Пауза'
+                    : '...'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void startHandsFreeSession(lessonId)}
+                className="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 text-zinc-200 flex items-center justify-center transition cursor-pointer"
+                title="Начать текущий урок заново"
+              >
+                <RotateCcw className="w-5 h-5 text-zinc-300" />
+              </button>
+            </div>
+          )}
+
+          {/* Индикатор уровня голоса (Tailwind width bins без inline style) */}
+          {(phase === 'listening' || phase === 'recording' || phase === 'speaking') && (
+            <div className="w-52 h-2 rounded-full bg-zinc-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-75 ${
+                  phase === 'recording' ? 'bg-emerald-400' : 'bg-blue-400/70'
+                } ${
+                  voiceLevel > 0.75
+                    ? 'w-full'
+                    : voiceLevel > 0.55
+                    ? 'w-4/5'
+                    : voiceLevel > 0.38
+                    ? 'w-3/5'
+                    : voiceLevel > 0.22
+                    ? 'w-2/5'
+                    : voiceLevel > 0.1
+                    ? 'w-1/5'
+                    : 'w-2'
+                }`}
+              />
+            </div>
+          )}
+
+          <p className="text-xs sm:text-sm font-semibold text-zinc-300 text-center">
+            {statusLabel}
+          </p>
+
+          {activeCaption && (
+            <p className="text-xs sm:text-sm text-blue-300/90 text-center max-w-xl px-3">
+              «{activeCaption}»
+            </p>
+          )}
+
+          {heardTranscript && (
+            <p className="text-xs text-zinc-500 text-center max-w-lg">
+              Услышано: <span className="text-zinc-300">«{heardTranscript}»</span>
+            </p>
+          )}
+
+          {errorMessage && (
+            <div className="px-4 py-2.5 rounded-2xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs sm:text-sm text-center max-w-md">
+              {errorMessage}
+            </div>
+          )}
+        </div>
+
+        {/* Компактная строка тихого текстового ввода (на случай шумного места) */}
+        {phase !== 'idle' && (
+          <form onSubmit={submitTextTurn} className="w-full max-w-lg flex items-center gap-2">
+            <input
+              type="text"
+              value={manualText}
+              onChange={(e) => setManualText(e.target.value)}
+              placeholder="Или напишите голосовой команде текстом (если вокруг шумно)..."
+              className="flex-1 h-10 rounded-2xl bg-zinc-900 border border-zinc-800 px-4 text-xs sm:text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
+            />
+            <button
+              type="submit"
+              disabled={!manualText.trim() || phase === 'thinking' || phase === 'connecting'}
+              className="h-10 px-3.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-200 flex items-center justify-center transition cursor-pointer"
+              aria-label="Отправить текст учителю"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        )}
+      </div>
+
+      {/* Модалка словаря Pealim по клику на любое ивритское слово (R-20) */}
+      <WordLookupModal
+        word={lookupWord || ''}
+        context={displayHebrew}
+        sentenceTranslation={displayTranslation}
+        sentenceTranscription={displayTranscription}
+        isOpen={Boolean(lookupWord)}
+        onClose={() => setLookupWord(null)}
+        userProfile={userProfile}
+        lessonId={lessonId}
+        onWordAdded={() => {
+          const refreshed = loadUserProfile();
+          profileRef.current = refreshed;
+          onUpdateProfile?.(refreshed);
+        }}
+      />
+    </div>
+  );
+};

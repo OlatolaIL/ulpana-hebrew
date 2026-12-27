@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Sparkles, X, Gift, CheckCircle2, Zap, ShieldCheck, ArrowRight } from 'lucide-react';
+import { Sparkles, X, Gift, CheckCircle2, Zap, ShieldCheck, ArrowRight, Radio } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { CourseMap } from '@/components/CourseMap';
 import { LessonView } from '@/components/LessonView';
@@ -16,6 +16,7 @@ import { SectionGuideDrawer } from '@/components/SectionGuideDrawer';
 import { useGuidePreference } from '@/lib/useGuidePreference';
 import { FeedbackDrawer } from '@/components/FeedbackDrawer';
 import { FeedbackButton } from '@/components/FeedbackButton';
+import { AdminVoiceTutorModal } from '@/components/AdminVoiceTutorModal';
 import { UserProfile, Word, UserSession, ThematicDeck } from '@/types';
 import {
   createGuestProfile,
@@ -35,7 +36,7 @@ import { PROFESSIONAL_DECKS } from '@/data/professionalDecks';
 import { TrainerMode } from '@/components/FlashcardTrainer/types';
 
 const ALL_DECKS = [...THEMATIC_DECKS, ...PROFESSIONAL_DECKS];
-import { isVipUser, VIP_EXPIRES_AT, applyVipProfileEnhancements } from '@/lib/vipUsers';
+import { isVipUser, isMainAdmin, VIP_EXPIRES_AT, applyVipProfileEnhancements } from '@/lib/vipUsers';
 import { useModalHistory } from '@/lib/useHistoryState';
 import { isLessonLockedForUser, isLessonAuthRequired } from '@/lib/config';
 import { extractAttributionFromUrl, persistClientAttribution } from '@/lib/attribution';
@@ -124,6 +125,7 @@ export default function Home() {
   const [isGuideDrawerOpen, setIsGuideDrawerOpen] = useState(false);
   const [autoShowGuides] = useGuidePreference();
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const [isAdminTutorOpen, setIsAdminTutorOpen] = useState(false);
   const [feedbackLessonTab, setFeedbackLessonTab] = useState<string | undefined>(undefined);
   const [showFloatingFeedback, setShowFloatingFeedback] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -154,6 +156,7 @@ export default function Home() {
   useModalHistory(isChannelModalOpen, () => setIsChannelModalOpen(false), 'channel-modal');
   useModalHistory(isGuideDrawerOpen, () => setIsGuideDrawerOpen(false), 'guide-drawer');
   useModalHistory(isMultiLessonSetupOpen, () => setIsMultiLessonSetupOpen(false), 'setup-modal');
+  useModalHistory(isAdminTutorOpen, () => setIsAdminTutorOpen(false), 'admin-tutor-modal');
   useModalHistory(Boolean(capturedPromoToast), () => setCapturedPromoToast(null), 'promo-modal');
 
   const syncToCloud = useCallback(async (updated: UserProfile) => {
@@ -337,6 +340,9 @@ export default function Home() {
       initialView = 'dictionary';
     } else if (initialHash === '#alphabet') {
       initialView = 'alphabet';
+    } else if (initialHash === '#tutor' && isMainAdmin(verifiedProfile)) {
+      setIsAdminTutorOpen(true);
+      initialHash = '#map';
     }
 
     if (initialView !== 'map') {
@@ -1168,6 +1174,7 @@ export default function Home() {
         onToggleFontStyle={handleToggleFontStyle}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenSubscription={() => setIsSubscriptionModalOpen(true)}
+        onOpenAdminTutor={isMainAdmin(profile) ? () => setIsAdminTutorOpen(true) : undefined}
         onLogout={handleLogout}
       />
 
@@ -1352,6 +1359,36 @@ export default function Home() {
           }
         }}
       />
+
+      {/* Плавающая кнопка ИИ-Учителя внутри урока (строго только для главного администратора, когда верхний Navbar скрыт) */}
+      {isMainAdmin(profile) && currentView === 'lesson' && !isAdminTutorOpen && (
+        <button
+          type="button"
+          onClick={() => setIsAdminTutorOpen(true)}
+          className="fixed bottom-3 left-3 z-40 px-3 py-2 rounded-2xl bg-zinc-900/95 hover:bg-zinc-800 text-emerald-300 border border-emerald-500/40 shadow-lg flex items-center gap-1.5 text-xs font-bold transition active:scale-95 cursor-pointer"
+          title="Запустить голосового ИИ-Учителя Аври по этому уроку (Hands-Free)"
+        >
+          <Radio className="w-3.5 h-3.5 text-emerald-400" />
+          <span>ИИ-Учитель</span>
+        </button>
+      )}
+
+      {/* Личный голосовой ИИ-Учитель Hands-Free (строго только для главного администратора) */}
+      {isMainAdmin(profile) && (
+        <AdminVoiceTutorModal
+          isOpen={isAdminTutorOpen}
+          onClose={() => setIsAdminTutorOpen(false)}
+          userProfile={profile}
+          initialLessonId={activeLessonId}
+          onSelectLesson={(nextId) => {
+            setActiveLessonId(nextId);
+            if (currentView === 'lesson') {
+              navigateTo('lesson', { lessonId: nextId, tab: lessonInitialTab, replace: true });
+            }
+          }}
+          onUpdateProfile={handleUpdateProfile}
+        />
+      )}
 
       {/* Плавающая кнопка сообщения об ошибке / обратной связи (можно скрыть) */}
       {showFloatingFeedback && currentView !== 'lesson' && currentView !== 'flashcards' && (

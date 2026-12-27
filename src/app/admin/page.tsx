@@ -1195,6 +1195,33 @@ export default function AdminPage() {
               </div>
             )}
 
+            {/* Quick-Access Hands-Free AI Voice Tutor Banner */}
+            <div className="bg-gradient-to-r from-emerald-900/15 via-teal-900/10 to-blue-900/15 border border-emerald-300/70 dark:border-emerald-800/60 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="font-bold text-sm text-zinc-900 dark:text-zinc-100 flex items-center gap-2 flex-wrap">
+                    <span>Личный голосовой ИИ-Учитель Аври (Hands-Free)</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                      Hetzner Agent · Без кнопок
+                    </span>
+                  </div>
+                  <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Персональный агент Antigravity на Hetzner: ведёт голосом по всем 100 урокам, проверяет произношение и играет роль живого собеседника.
+                  </div>
+                </div>
+              </div>
+              <Link
+                href="/#tutor"
+                className="shrink-0 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-2"
+              >
+                <span>Начать голосовое занятие</span>
+                <ChevronRight className="w-4 h-4" />
+              </Link>
+            </div>
+
             {/* Quick-Access Voice Studio Banner */}
             <div className="bg-gradient-to-r from-purple-900/10 via-indigo-900/10 to-blue-900/10 border border-purple-200 dark:border-purple-800/50 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">

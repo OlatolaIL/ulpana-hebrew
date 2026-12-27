@@ -17,6 +17,7 @@ import {
   LogIn,
   Activity,
   RefreshCw,
+  Radio,
 } from 'lucide-react';
 import { UserProfile } from '@/types';
 import { isVipUser } from '@/lib/vipUsers';
@@ -39,6 +40,7 @@ interface NavbarProps {
   onToggleFontStyle?: () => void;
   onOpenAuth?: () => void;
   onOpenSubscription?: () => void;
+  onOpenAdminTutor?: () => void;
   onLogout?: () => void;
 }
 
@@ -52,6 +54,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleFontStyle,
   onOpenAuth,
   onOpenSubscription,
+  onOpenAdminTutor,
   onLogout,
 }) => {
   const isPro = userProfile.subscriptionTier === 'pro' || userProfile.subscriptionTier === 'admin';
@@ -157,6 +160,20 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Правая часть: единый стиль кнопок — чуть крупнее, свободнее и гармоничнее */}
           <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
+            {/* Личный голосовой ИИ-Учитель (Hands-Free, строго только для главного администратора) */}
+            {isAdmin && onOpenAdminTutor && (
+              <button
+                type="button"
+                onClick={onOpenAdminTutor}
+                className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-emerald-500/40 bg-emerald-50/90 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 flex items-center justify-center gap-1.5 shadow-xs transition active:scale-95 shrink-0 cursor-pointer"
+                title="Личный голосовой ИИ-Учитель Аври (Hands-Free на Hetzner)"
+                aria-label="Личный голосовой ИИ-Учитель"
+              >
+                <Radio className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="hidden lg:inline text-xs font-bold">ИИ-Учитель</span>
+              </button>
+            )}
+
             {/* Кнопка Админки для osa_il */}
             {isAdmin && (
               <Link
