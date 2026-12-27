@@ -185,7 +185,11 @@ export async function GET(req: NextRequest) {
       };
     }
 
-    if (session.subscriptionTier !== updatedSession.subscriptionTier || session.subscriptionExpiresAt !== updatedSession.subscriptionExpiresAt) {
+    if (
+      session.subscriptionTier !== updatedSession.subscriptionTier ||
+      session.subscriptionExpiresAt !== updatedSession.subscriptionExpiresAt ||
+      session.telegramId !== updatedSession.telegramId
+    ) {
       sessionCookieNeedsRefresh = true;
     }
 

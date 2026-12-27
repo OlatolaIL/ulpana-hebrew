@@ -60,8 +60,14 @@ export async function verifyAdminRequest(req: NextRequest): Promise<AdminAuthRes
     };
   }
 
-  // Строгая проверка прав доступа: только VIP / Admin (osa_il и доверенные ID)
-  const isAdmin = isVipUser(session.username, session.telegramId, session.name);
+  const resolvedTelegramId =
+    session.telegramId ??
+    (typeof session.id === 'string' && /^tg_\d+$/.test(session.id)
+      ? Number(session.id.slice(3))
+      : undefined);
+
+  // Строгая проверка прав доступа: только VIP / Admin (osa_il, serg_osa и доверенные ID)
+  const isAdmin = isVipUser(session.username, resolvedTelegramId, session.name);
   if (!isAdmin) {
     return {
       authorized: false,
@@ -72,6 +78,9 @@ export async function verifyAdminRequest(req: NextRequest): Promise<AdminAuthRes
 
   return {
     authorized: true,
-    session,
+    session: {
+      ...session,
+      telegramId: resolvedTelegramId,
+    },
   };
 }

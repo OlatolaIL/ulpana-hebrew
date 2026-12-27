@@ -20,7 +20,7 @@ import {
   Radio,
 } from 'lucide-react';
 import { UserProfile } from '@/types';
-import { isVipUser } from '@/lib/vipUsers';
+import { isMainAdmin } from '@/lib/vipUsers';
 import { IS_EARLY_ACCESS_FREE } from '@/lib/config';
 import { TierBadge } from './TierBadge';
 import {
@@ -58,7 +58,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
 }) => {
   const isPro = userProfile.subscriptionTier === 'pro' || userProfile.subscriptionTier === 'admin';
-  const isAdmin = isVipUser(userProfile.username, userProfile.telegramId, userProfile.name);
+  const isAdmin = isMainAdmin(userProfile);
 
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [diagReport, setDiagReport] = useState<DeviceDiagnosticsReport | null>(null);
@@ -165,12 +165,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenAdminTutor}
-                className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-emerald-500/40 bg-emerald-50/90 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 flex items-center justify-center gap-1.5 shadow-xs transition active:scale-95 shrink-0 cursor-pointer"
+                className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-emerald-500/50 bg-emerald-600 text-white hover:bg-emerald-500 flex items-center justify-center gap-1.5 shadow-sm transition active:scale-95 shrink-0 cursor-pointer"
                 title="Личный голосовой ИИ-Учитель Аври (Hands-Free на Hetzner)"
                 aria-label="Личный голосовой ИИ-Учитель"
               >
-                <Radio className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span className="hidden lg:inline text-xs font-bold">ИИ-Учитель</span>
+                <Radio className="w-4 h-4 text-white shrink-0" />
+                <span className="text-xs font-bold">Учитель</span>
               </button>
             )}
 
@@ -203,7 +203,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               onClick={handleRunDiagnostics}
               disabled={isDiagnosing}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-violet-300/80 dark:border-violet-800/60 bg-violet-50/80 dark:bg-violet-950/30 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50 flex items-center justify-center shadow-xs transition active:scale-95 shrink-0"
+              className="hidden sm:flex w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-violet-300/80 dark:border-violet-800/60 bg-violet-50/80 dark:bg-violet-950/30 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50 items-center justify-center shadow-xs transition active:scale-95 shrink-0"
               title="Диагностика синтеза речи и аудио устройства (скачать JSON)"
               aria-label="Диагностика аудио устройства"
             >
@@ -357,6 +357,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               Словарик
             </span>
           </button>
+
+          {isAdmin && onOpenAdminTutor && (
+            <button
+              type="button"
+              onClick={onOpenAdminTutor}
+              className="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-emerald-600 dark:text-emerald-400 font-bold transition cursor-pointer"
+            >
+              <Radio className="w-5 h-5 mb-0.5" />
+              <span className="text-[11px] leading-tight">
+                Учитель
+              </span>
+            </button>
+          )}
         </nav>
       )}
 

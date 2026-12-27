@@ -41,6 +41,7 @@ test('Admin Voice Tutor UI: complies with isMainAdmin gating, R-17 speechRate, R
   assert.match(modalSrc, /const isAdmin = isMainAdmin\(userProfile\)/);
   assert.match(modalSrc, /if \(!isOpen \|\| !isAdmin\) return null/);
   assert.match(pageSrc, /isMainAdmin\(profile\) && \(\s*<AdminVoiceTutorModal/);
+  assert.match(navbarSrc, /const isAdmin = isMainAdmin\(userProfile\)/);
   assert.match(navbarSrc, /\{isAdmin && onOpenAdminTutor && \(/);
 
   // 2. R-17: Every speakHebrew call passes rate from userProfile, and showNikkud / showTranscription / fontStyle are respected

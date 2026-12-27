@@ -34,7 +34,11 @@ export function isVipUser(
  */
 export function isMainAdmin(userProfile?: UserProfile | null): boolean {
   if (!userProfile) return false;
+  const hasAdminTgPrefix =
+    typeof userProfile.id === 'string' &&
+    ADMIN_TELEGRAM_IDS.some((id) => userProfile.id === `tg_${id}`);
   return (
+    hasAdminTgPrefix ||
     isVipUser(userProfile.username, userProfile.telegramId, userProfile.name) ||
     userProfile.subscriptionTier === 'admin'
   );
