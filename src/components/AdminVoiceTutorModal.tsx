@@ -939,7 +939,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
             reset: true,
             mode: startMode,
             profileSummary: {
-              name: prof.name || 'Азриэль',
+              name: prof.name || 'Сергей',
               completedLessonsCount: (prof.completedLessons || []).length,
               completedTabsForLesson: lessonProg,
               recentVocab,

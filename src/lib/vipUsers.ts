@@ -2,6 +2,7 @@ import { UserProfile } from '@/types';
 
 export const ADMIN_TELEGRAM_IDS: number[] = [
   8903218603, // Telegram ID of administrator (@Osa_IL)
+  5287355805, // Personal Telegram ID (@serg_osa, Sergey)
   8215851, // Telegram ID backup
 ];
 

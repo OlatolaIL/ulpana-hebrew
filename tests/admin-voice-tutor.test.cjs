@@ -5,7 +5,10 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 
-test('Admin Voice Tutor: strict admin-only token minting and signature verification', async () => {
+test('Admin Voice Tutor: strict admin-only token minting and signature verification (including @serg_osa 5287355805)', async () => {
+  const vipSrc = fs.readFileSync(path.join(ROOT, 'src/lib/vipUsers.ts'), 'utf8');
+  assert.match(vipSrc, /5287355805,\s*\/\/\s*Personal Telegram ID \(@serg_osa/);
+
   // Dynamically load TS module via tsx or test source invariants + pure crypto equivalence
   const authSrc = fs.readFileSync(path.join(ROOT, 'src/lib/adminTutorAuth.ts'), 'utf8');
   const routeSrc = fs.readFileSync(
