@@ -656,9 +656,32 @@ function syncMasterLexicon() {
   const lexicon = {};
   const rootIndex = {};
 
+  function putCanonical(targetKey, item) {
+    if (!targetKey) return;
+    const existing = lexicon[targetKey];
+    if (!existing) {
+      lexicon[targetKey] = item;
+      return;
+    }
+    // Никогда не затираем запись со студийным аудио Pealim записью без аудио
+    if (existing.audio && !item.audio) {
+      return;
+    }
+    lexicon[targetKey] = item;
+  }
+
+  const secondaryEntries = [];
+
+  // Проход 1: Канонические однословные леммы (cleanKey === plain && без пробелов)
   for (const [key, entry] of Object.entries(masterDict)) {
-    const plain = entry.hebrewPlain || stripNikkud(entry.hebrew || key).trim();
+    const plain = (entry.hebrewPlain || stripNikkud(entry.hebrew || key)).trim();
     const cleanKey = stripNikkud(key).trim();
+    const isCanonicalSingleWord = Boolean(cleanKey && plain && cleanKey === plain && !cleanKey.includes(' '));
+
+    if (!isCanonicalSingleWord) {
+      secondaryEntries.push([key, entry, plain, cleanKey]);
+      continue;
+    }
 
     const item = {
       hebrew: entry.hebrew || key,
@@ -673,18 +696,75 @@ function syncMasterLexicon() {
       ...(entry.audio ? { audio: entry.audio } : {}),
     };
 
-    if (plain) lexicon[plain] = item;
-    if (cleanKey) lexicon[cleanKey] = item;
+    putCanonical(plain, item);
+    putCanonical(cleanKey, item);
     if (entry.hebrew) {
-      lexicon[entry.hebrew] = item;
-      lexicon[entry.hebrew.normalize('NFC')] = item;
+      putCanonical(entry.hebrew, item);
+      putCanonical(entry.hebrew.normalize('NFC'), item);
     }
     if (key) {
-      lexicon[key] = item;
-      lexicon[key.normalize('NFC')] = item;
+      putCanonical(key, item);
+      putCanonical(key.normalize('NFC'), item);
     }
 
     if (entry.root) {
+      const cleanRoot = entry.root.replace(/[^א-ת]/g, '');
+      if (cleanRoot) {
+        if (!rootIndex[cleanRoot]) rootIndex[cleanRoot] = [];
+        if (!rootIndex[cleanRoot].includes(plain)) {
+          rootIndex[cleanRoot].push(plain);
+        }
+      }
+    }
+  }
+
+  // Проход 2: Многословные фразы, словоформы и орфографические варианты (cleanKey !== plain).
+  // Строго запрещено перезаписывать канонические однословные леммы из Прохода 1!
+  for (const [key, entry, plain, cleanKey] of secondaryEntries) {
+    const isPhrase = cleanKey.includes(' ');
+    let keepAudio = false;
+    if (entry.audio) {
+      if (isPhrase) {
+        keepAudio = true;
+      } else {
+        const cTr = (entry.courseTranslation || '').toLowerCase().trim();
+        const pTr = (entry.translation || '').toLowerCase().trim();
+        const firstWord = cTr.replace(/[^а-яёa-z\s]/gi, ' ').trim().split(/\s+/)[0] || '';
+        if (!cTr || (firstWord.length >= 3 && pTr.includes(firstWord))) {
+          keepAudio = true;
+        }
+      }
+    }
+
+    const displayHeb = !isPhrase && keepAudio && entry.hebrew ? entry.hebrew : key;
+    const item = {
+      hebrew: displayHeb,
+      hebrewPlain: cleanKey || plain,
+      transcription: keepAudio || isPhrase ? (entry.transcription || '') : '',
+      translation: entry.courseTranslation || entry.translation || '',
+      partOfSpeech: entry.partOfSpeech || 'other',
+      root: entry.root || null,
+      binyan: entry.binyan || null,
+      gender: entry.gender || null,
+      ...(keepAudio && entry.plural ? { plural: entry.plural } : {}),
+      ...(keepAudio && entry.audio ? { audio: entry.audio } : {}),
+    };
+
+    if (cleanKey && !lexicon[cleanKey]) {
+      lexicon[cleanKey] = item;
+    }
+    if (key && !lexicon[key]) {
+      lexicon[key] = item;
+    }
+    if (key && !lexicon[key.normalize('NFC')]) {
+      lexicon[key.normalize('NFC')] = item;
+    }
+    if (!isPhrase && keepAudio && entry.hebrew) {
+      if (!lexicon[entry.hebrew]) lexicon[entry.hebrew] = item;
+      if (!lexicon[entry.hebrew.normalize('NFC')]) lexicon[entry.hebrew.normalize('NFC')] = item;
+    }
+
+    if (entry.root && plain) {
       const cleanRoot = entry.root.replace(/[^א-ת]/g, '');
       if (cleanRoot) {
         if (!rootIndex[cleanRoot]) rootIndex[cleanRoot] = [];

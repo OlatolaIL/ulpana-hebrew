@@ -403,6 +403,17 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   //   - иврит (lang === 'he') -> родной израильский мужской голос AvriNeural через тёплый WebSocket (/api/admin/tutor/tts, ~0.3с).
   const fetchSegmentAudioObjectUrl = useCallback(
     async (seg: SpeechSegment): Promise<string | null> => {
+      if (seg.lang === 'he') {
+        const cleanHe = stripNikkud(seg.text).replace(/[.,!?:;«»"״׳()[\]{}—\-]/g, ' ').replace(/\s+/g, ' ').trim();
+        const studioUrl =
+          cleanHe && !cleanHe.includes(' ')
+            ? getStudioAudioForWord(seg.text)
+            : getCuratedSentenceAudio(seg.text, 'male');
+        if (studioUrl) {
+          return studioUrl;
+        }
+      }
+
       if (seg.audioBase64) {
         try {
           const binary = atob(seg.audioBase64);
@@ -458,17 +469,6 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           return null;
         }
       };
-
-      if (seg.lang === 'he') {
-        const cleanHe = stripNikkud(seg.text).replace(/[.,!?:;«»"״׳()[\]{}—\-]/g, ' ').replace(/\s+/g, ' ').trim();
-        const studioUrl =
-          cleanHe && !cleanHe.includes(' ')
-            ? getStudioAudioForWord(seg.text)
-            : getCuratedSentenceAudio(seg.text, 'male');
-        if (studioUrl) {
-          return studioUrl;
-        }
-      }
 
       if (seg.lang === 'ru') {
         return (await fetchFromHetzner()) ?? (await fetchFromVercelEdge());
@@ -604,18 +604,36 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         }
       }
 
+      const resolveDirectStudioUrl = (s: SpeechSegment): string | null => {
+        if (s.lang !== 'he') return null;
+        const cleanHe = stripNikkud(s.text)
+          .replace(/[.,!?:;«»"״׳()[\]{}—\-]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!cleanHe) return null;
+        return !cleanHe.includes(' ')
+          ? getStudioAudioForWord(s.text)
+          : getCuratedSentenceAudio(s.text, 'male');
+      };
+
       const groupedSegments: SpeechSegment[] = [];
       for (const seg of expandedSegments) {
         const txt = (seg.text || '').trim();
         if (!txt) continue;
-        if (seg.audioBase64 || groupedSegments.length === 0) {
-          groupedSegments.push({ ...seg, text: txt });
+        const segWithTxt: SpeechSegment = { ...seg, text: txt };
+        if (seg.audioBase64 || groupedSegments.length === 0 || resolveDirectStudioUrl(segWithTxt)) {
+          groupedSegments.push(segWithTxt);
         } else {
           const prev = groupedSegments[groupedSegments.length - 1];
-          if (!prev.audioBase64 && prev.lang === seg.lang && prev.text.length + txt.length + 1 <= 240) {
+          if (
+            !prev.audioBase64 &&
+            !resolveDirectStudioUrl(prev) &&
+            prev.lang === seg.lang &&
+            prev.text.length + txt.length + 1 <= 240
+          ) {
             prev.text = `${prev.text} ${txt}`;
           } else {
-            groupedSegments.push({ ...seg, text: txt });
+            groupedSegments.push(segWithTxt);
           }
         }
       }
@@ -648,23 +666,18 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       const ruBatch: Array<{ id: number; text: string; lang: 'ru' }> = [];
 
       groupedSegments.forEach((seg, idx) => {
+        if (seg.lang === 'he') {
+          const studioUrl = resolveDirectStudioUrl(seg);
+          if (studioUrl) {
+            resolvers[idx](studioUrl);
+            return;
+          }
+        }
         if (seg.audioBase64) {
           resolvers[idx](b64ToBlobUrl(seg.audioBase64, seg.audioMime || 'audio/wav'));
           return;
         }
         if (seg.lang === 'he') {
-          const cleanHe = stripNikkud(seg.text)
-            .replace(/[.,!?:;«»"״׳()[\]{}—\-]/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-          const studioUrl =
-            cleanHe && !cleanHe.includes(' ')
-              ? getStudioAudioForWord(seg.text)
-              : getCuratedSentenceAudio(seg.text, 'male');
-          if (studioUrl) {
-            resolvers[idx](studioUrl);
-            return;
-          }
           heBatch.push({ id: idx, text: seg.text, lang: 'he' });
         } else {
           ruBatch.push({ id: idx, text: seg.text, lang: 'ru' });

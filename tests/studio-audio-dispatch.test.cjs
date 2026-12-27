@@ -159,9 +159,36 @@ test('getStudioAudioForWord: curated studio audio overrides for slang words and 
   assert.equal(getStudioAudioForWord('בָּאסָה'), '/audio/words/baasa.mp3');
   assert.equal(getStudioAudioForWord('יאללה'), '/audio/words/yalla.mp3');
   assert.equal(getStudioAudioForWord('יַאלְלָה'), '/audio/words/yalla.mp3');
-  assert.equal(getStudioAudioForWord('מַיִם'), '/audio/words/mayim.mp3');
-  assert.equal(getStudioAudioForWord('מַיִם.'), '/audio/words/mayim.mp3');
-  assert.equal(getStudioAudioForWord('מים?'), '/audio/words/mayim.mp3');
+});
+
+test('getStudioAudioForWord: Pealim human studio audio for Lesson 1 & core vocabulary (no phrase-collision wipeout)', () => {
+  const { PEALIM_MASTER_LEXICON } = require('../src/lib/ulpanDictionary.ts');
+
+  // מַיִם обязано возвращать живую запись диктора Pealim (Ма́йм), включая варианты со знаками препинания и двойным йодом
+  const mayimPealimUrl = 'https://audio.pealim.com/v0/bv/bvwoq8yw5l76.mp3';
+  assert.equal(getStudioAudioForWord('מים'), mayimPealimUrl);
+  assert.equal(getStudioAudioForWord('מַיִם'), mayimPealimUrl);
+  assert.equal(getStudioAudioForWord('מַיִם.'), mayimPealimUrl);
+  assert.equal(getStudioAudioForWord('מים?'), mayimPealimUrl);
+  assert.equal(getStudioAudioForWord('מַיִּים'), mayimPealimUrl);
+  assert.equal(PEALIM_MASTER_LEXICON['מים']?.translation, 'вода', 'Phrase keys must never overwrite single-word translation of מים');
+
+  // Ключевые слова первых уроков, которые ранее затирались многословными фразами в syncMasterLexicon()
+  const coreWords = [
+    ['שָׁלוֹם', 'https://audio.pealim.com/v0/1q/1qrki1b0xic16.mp3'],
+    ['תּוֹדָה', 'https://audio.pealim.com/v0/ks/ks35c0ii3j3c.mp3'],
+    ['בְּבַקָּשָׁה', 'https://audio.pealim.com/v0/1w/1w2r800q7lamd.mp3'],
+    ['קָפֶה', 'https://audio.pealim.com/v0/1h/1ht818pklxpx9.mp3'],
+    ['חָלָב', 'https://audio.pealim.com/v0/aj/ajialuffycyy.mp3'],
+    ['חֶשְׁבּוֹן', 'https://audio.pealim.com/v0/1m/1m03ncsueg6lk.mp3'],
+    ['סְלִיחָה', 'https://audio.pealim.com/v0/1l/1lbpgz0oiy0zw.mp3'],
+    ['לְהִתְרָאוֹת', 'https://audio.pealim.com/v0/wm/wmoqwteukidj.mp3'],
+    ['בַּיִת', 'https://audio.pealim.com/v0/b5/b54233n3284g.mp3'],
+    ['לִרְצוֹת', 'https://audio.pealim.com/v0/1g/1gjugr28q4q8u.mp3'],
+  ];
+  for (const [word, expectedUrl] of coreWords) {
+    assert.equal(getStudioAudioForWord(word), expectedUrl, `Must return Pealim human studio audio for ${word}`);
+  }
 });
 
 test('getCuratedSentenceAudio: returns pre-rendered audio for all 9 slang sentences (R-24)', () => {

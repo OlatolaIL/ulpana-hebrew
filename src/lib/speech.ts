@@ -456,10 +456,6 @@ const CURATED_STUDIO_AUDIO: Record<string, string> = {
   'בָּאסָה': '/audio/words/baasa.mp3',
   'יאללה': '/audio/words/yalla.mp3',
   'יַאלְלָה': '/audio/words/yalla.mp3',
-  'מים': '/audio/words/mayim.mp3',
-  'מַיִם': '/audio/words/mayim.mp3',
-  'מַיִּים': '/audio/words/mayim.mp3',
-  'מיים': '/audio/words/mayim.mp3',
   // Огласованные формы омографа את (местоимение «ты» ж.р., Pealim ID 4645)
   'אַתְּ': 'https://audio.pealim.com/v0/sv/sv6n9j9pyogt.mp3',
   'אַתְּ': 'https://audio.pealim.com/v0/sv/sv6n9j9pyogt.mp3',
@@ -669,7 +665,8 @@ export function getStudioAudioForWord(word: string): string | null {
 
   // 4. Поиск по неогласованной форме в мастере Pealim (фолбэк только если огласовка не дала результата)
   try {
-    const entry = PEALIM_MASTER_LEXICON[clean];
+    const altClean = clean === 'מיים' ? 'מים' : clean;
+    const entry = PEALIM_MASTER_LEXICON[clean] || PEALIM_MASTER_LEXICON[altClean];
     return entry?.audio || null;
   } catch {
     return null;
