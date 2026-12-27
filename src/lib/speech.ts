@@ -6,6 +6,7 @@ import { stripNikkud } from './transcription';
 import { notifyAudioBlocked } from './audioNotifier';
 import { callFlightRecorder } from './callDiagnostics';
 import { PEALIM_MASTER_LEXICON } from './ulpanDictionary';
+import { isMainAdmin } from './vipUsers';
 
 let preferredHebrewVoice: SpeechSynthesisVoice | null = null;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
@@ -13,6 +14,118 @@ let activeUtterances: SpeechSynthesisUtterance[] = [];
 let speechSafetyTimer: any = null;
 let activeFallbackAudio: HTMLAudioElement | null = null;
 let activeStudioAudio: HTMLAudioElement | null = null;
+let persistentAdminRuAudio: HTMLAudioElement | null = null;
+let activeAdminRuCleanup: (() => void) | null = null;
+let adminRuEpoch = 0;
+
+// Кэш токена моста и готовых WAV-блобов RUAccent + Silero Eugene для карточек администратора
+let adminRuBridgeCreds: { bridgeUrl: string; token: string; expiresAt: number } | null = null;
+let adminRuCredsInflight: Promise<{ bridgeUrl: string; token: string; expiresAt: number } | null> | null = null;
+const adminRuWavCache = new Map<string, Blob>();
+const adminRuInflight = new Map<string, Promise<Blob | null>>();
+const MAX_ADMIN_RU_CACHE = 160;
+
+function isCurrentUserMainAdmin(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.localStorage.getItem('ulpana_user_profile');
+    if (!raw) return false;
+    return isMainAdmin(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
+
+async function getAdminRuBridgeCreds(): Promise<{ bridgeUrl: string; token: string; expiresAt: number } | null> {
+  if (adminRuBridgeCreds && adminRuBridgeCreds.expiresAt - Date.now() > 4 * 60 * 1000) {
+    return adminRuBridgeCreds;
+  }
+  if (adminRuCredsInflight) return adminRuCredsInflight;
+  adminRuCredsInflight = (async () => {
+    try {
+      const res = await fetch('/api/admin/tutor/token', { method: 'POST', cache: 'no-store' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data?.ok || !data.token || !data.bridgeUrl) return null;
+      adminRuBridgeCreds = {
+        bridgeUrl: data.bridgeUrl,
+        token: data.token,
+        expiresAt: data.expiresAt,
+      };
+      return adminRuBridgeCreds;
+    } catch {
+      return null;
+    } finally {
+      adminRuCredsInflight = null;
+    }
+  })();
+  return adminRuCredsInflight;
+}
+
+async function fetchAdminRuNeuralBlob(cleanText: string): Promise<Blob | null> {
+  if (!cleanText) return null;
+  const cached = adminRuWavCache.get(cleanText);
+  if (cached) return cached;
+
+  const existing = adminRuInflight.get(cleanText);
+  if (existing) return existing;
+
+  const p = (async () => {
+    try {
+      const creds = await getAdminRuBridgeCreds();
+      if (!creds) return null;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4500);
+      try {
+        const res = await fetch(`${creds.bridgeUrl}/tts`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${creds.token}`,
+          },
+          body: JSON.stringify({ lang: 'ru', text: cleanText }),
+          signal: ctrl.signal,
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (!data?.ok || !data.audioBase64) return null;
+        const bin = atob(data.audioBase64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const blob = new Blob([bytes], { type: data.audioMime || 'audio/wav' });
+        if (blob.size <= 200) return null;
+        adminRuWavCache.set(cleanText, blob);
+        if (adminRuWavCache.size > MAX_ADMIN_RU_CACHE) {
+          const firstKey = adminRuWavCache.keys().next().value;
+          if (firstKey) adminRuWavCache.delete(firstKey);
+        }
+        return blob;
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      return null;
+    } finally {
+      adminRuInflight.delete(cleanText);
+    }
+  })();
+
+  adminRuInflight.set(cleanText, p);
+  return p;
+}
+
+/**
+ * Фоновая предзагрузка русской нейро-озвучки (RUAccent + Silero Eugene) для карточек администратора.
+ * Для обычных пользователей мгновенно завершается без сетевых запросов.
+ */
+export function preloadAdminRussianSpeech(text: string): void {
+  if (!text || !isCurrentUserMainAdmin()) return;
+  const clean = cleanRussianForSpeech(text);
+  if (!clean) return;
+  // Убираем проставленные вручную \u0301, так как RUAccent на Hetzner сам ставит контекстные ударения
+  const plainRu = clean.replace(/\u0301/g, '');
+  void fetchAdminRuNeuralBlob(plainRu);
+}
 
 /**
  * Инициализация и поиск лучшего голоса для иврита в системе
@@ -927,6 +1040,12 @@ export function stopSpeech(): void {
       } catch {}
       activeStudioAudio = null;
     }
+    adminRuEpoch += 1;
+    if (activeAdminRuCleanup) {
+      const fn = activeAdminRuCleanup;
+      activeAdminRuCleanup = null;
+      fn();
+    }
   }
 }
 
@@ -1095,7 +1214,10 @@ export function cleanRussianForSpeech(text: string): string {
 /**
  * Озвучка русского текста через Web Speech API (для режима карточек "Авто на слух")
  */
-export function speakRussian(text: string, options: { rate?: number } = {}): Promise<void> {
+export function speakRussian(
+  text: string,
+  options: { rate?: number; skipAdminNeural?: boolean } = {}
+): Promise<void> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined') {
       resolve();
@@ -1136,103 +1258,173 @@ export function speakRussian(text: string, options: { rate?: number } = {}): Pro
       activeStudioAudio = null;
     }
 
+    adminRuEpoch += 1;
+    const myAdminEpoch = adminRuEpoch;
+    if (activeAdminRuCleanup) {
+      const fn = activeAdminRuCleanup;
+      activeAdminRuCleanup = null;
+      fn();
+    }
+
     const clean = cleanRussianForSpeech(text);
     if (!clean) {
       resolve();
       return;
     }
 
-    // Если speechSynthesis не поддерживается в браузере — запускаем fallback audio на русском
-    if (!('speechSynthesis' in window)) {
-      playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => resolve());
-      return;
-    }
-
-    try {
-      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-        window.speechSynthesis.cancel();
+    const runBrowserRussianTts = () => {
+      // Если speechSynthesis не поддерживается в браузере — запускаем fallback audio на русском
+      if (!('speechSynthesis' in window)) {
+        playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => resolve());
+        return;
       }
-    } catch {}
 
-    let isDone = false;
-    const done = () => {
-      if (!isDone) {
-        isDone = true;
-        activeUtterance = null;
-        if (speechSafetyTimer) {
-          clearTimeout(speechSafetyTimer);
-          speechSafetyTimer = null;
+      try {
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
         }
-        resolve();
+      } catch {}
+
+      let isDone = false;
+      const done = () => {
+        if (!isDone) {
+          isDone = true;
+          activeUtterance = null;
+          if (speechSafetyTimer) {
+            clearTimeout(speechSafetyTimer);
+            speechSafetyTimer = null;
+          }
+          resolve();
+        }
+      };
+
+      try {
+        const utterance = new SpeechSynthesisUtterance(clean);
+        activeUtterance = utterance;
+        utterance.lang = 'ru-RU';
+        utterance.rate = options.rate ?? 0.95;
+
+        const voices = window.speechSynthesis.getVoices();
+        const ruVoice = voices.find(
+          (v) => v.lang === 'ru-RU' || v.lang === 'ru' || (v.lang && v.lang.toLowerCase().startsWith('ru'))
+        );
+        if (ruVoice) utterance.voice = ruVoice;
+
+        utterance.onend = () => {
+          if (speechSafetyTimer) {
+            clearTimeout(speechSafetyTimer);
+            speechSafetyTimer = null;
+          }
+          done();
+        };
+
+        utterance.onerror = (e) => {
+          if (speechSafetyTimer) {
+            clearTimeout(speechSafetyTimer);
+            speechSafetyTimer = null;
+          }
+          if (e?.error === 'canceled' || e?.error === 'interrupted') {
+            done();
+            return;
+          }
+          playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => done());
+        };
+
+        // Страховочный таймер от зависания SpeechSynthesis
+        const maxDurationMs = Math.max(3000, clean.length * 150 + 1500);
+        speechSafetyTimer = setTimeout(() => {
+          if (!isDone) {
+            isDone = true;
+            speechSafetyTimer = null;
+            if (activeUtterance) {
+              activeUtterance.onend = null;
+              activeUtterance.onerror = null;
+              activeUtterance = null;
+            }
+            try {
+              window.speechSynthesis.cancel();
+            } catch {}
+            playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => done());
+          }
+        }, maxDurationMs);
+
+        // ВАЖНО: СТРОГО СИНХРОННЫЙ вызов (без setTimeout), чтобы не терять User Activation на iOS/Android (Superseded Log)
+        try {
+          window.speechSynthesis.speak(utterance);
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+        } catch {
+          if (speechSafetyTimer) {
+            clearTimeout(speechSafetyTimer);
+            speechSafetyTimer = null;
+          }
+          playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => done());
+        }
+      } catch {
+        playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => resolve());
       }
     };
 
-    try {
-      const utterance = new SpeechSynthesisUtterance(clean);
-      activeUtterance = utterance;
-      utterance.lang = 'ru-RU';
-      utterance.rate = options.rate ?? 0.95;
-
-      const voices = window.speechSynthesis.getVoices();
-      const ruVoice = voices.find(
-        (v) => v.lang === 'ru-RU' || v.lang === 'ru' || (v.lang && v.lang.toLowerCase().startsWith('ru'))
-      );
-      if (ruVoice) utterance.voice = ruVoice;
-
-      utterance.onend = () => {
-        if (speechSafetyTimer) {
-          clearTimeout(speechSafetyTimer);
-          speechSafetyTimer = null;
-        }
-        done();
-      };
-
-      utterance.onerror = (e) => {
-        if (speechSafetyTimer) {
-          clearTimeout(speechSafetyTimer);
-          speechSafetyTimer = null;
-        }
-        if (e?.error === 'canceled' || e?.error === 'interrupted') {
-          done();
+    // Для главного администратора в карточках и комплексах используем живой русский баритон RUAccent + Silero Eugene (точные ударения слОва/словА)
+    if (!options.skipAdminNeural && typeof Audio !== 'undefined' && isCurrentUserMainAdmin()) {
+      if (!persistentAdminRuAudio) {
+        persistentAdminRuAudio = new Audio();
+      }
+      const plainRu = clean.replace(/\u0301/g, '');
+      void fetchAdminRuNeuralBlob(plainRu).then((blob) => {
+        if (adminRuEpoch !== myAdminEpoch) {
+          resolve();
           return;
         }
-        playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => done());
-      };
+        if (!blob || !persistentAdminRuAudio) {
+          runBrowserRussianTts();
+          return;
+        }
 
-      // Страховочный таймер от зависания SpeechSynthesis
-      const maxDurationMs = Math.max(3000, clean.length * 150 + 1500);
-      speechSafetyTimer = setTimeout(() => {
-        if (!isDone) {
-          isDone = true;
-          speechSafetyTimer = null;
-          if (activeUtterance) {
-            activeUtterance.onend = null;
-            activeUtterance.onerror = null;
-            activeUtterance = null;
+        const audio = persistentAdminRuAudio;
+        const objUrl = URL.createObjectURL(blob);
+        let settled = false;
+
+        const finishNeural = (fallbackToBrowser: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (activeAdminRuCleanup === cancelFn) {
+            activeAdminRuCleanup = null;
           }
+          audio.onended = null;
+          audio.onerror = null;
           try {
-            window.speechSynthesis.cancel();
+            audio.pause();
           } catch {}
-          playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => done());
-        }
-      }, maxDurationMs);
+          try {
+            URL.revokeObjectURL(objUrl);
+          } catch {}
+          if (fallbackToBrowser && adminRuEpoch === myAdminEpoch) {
+            runBrowserRussianTts();
+          } else {
+            resolve();
+          }
+        };
 
-      // ВАЖНО: СТРОГО СИНХРОННЫЙ вызов (без setTimeout), чтобы не терять User Activation на iOS/Android (Superseded Log)
-      try {
-        window.speechSynthesis.speak(utterance);
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
+        const cancelFn = () => finishNeural(false);
+        activeAdminRuCleanup = cancelFn;
+        const timer = setTimeout(() => finishNeural(false), 18000);
+
+        audio.onended = () => finishNeural(false);
+        audio.onerror = () => finishNeural(true);
+        audio.src = objUrl;
+        audio.playbackRate = Math.max(0.7, Math.min(1.35, options.rate ?? 1.0));
+        const p = audio.play();
+        if (p !== undefined) {
+          p.catch(() => finishNeural(true));
         }
-      } catch {
-        if (speechSafetyTimer) {
-          clearTimeout(speechSafetyTimer);
-          speechSafetyTimer = null;
-        }
-        playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => done());
-      }
-    } catch {
-      playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => resolve());
+      });
+      return;
     }
+
+    runBrowserRussianTts();
   });
 }
 

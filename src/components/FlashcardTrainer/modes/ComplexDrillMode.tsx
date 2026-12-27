@@ -23,6 +23,7 @@ import {
   speakHebrew,
   speakRussian,
   stopSpeech,
+  preloadAdminRussianSpeech,
   getRecordedSentenceAudio,
   CURATED_SENTENCE_AUDIO,
   normalizeSentenceKey,
@@ -255,6 +256,12 @@ export const ComplexDrillMode: React.FC<ComplexDrillModeProps> = ({
       currentSentenceMeta.status.startsWith('verified_gemini')
     );
   }, [currentSentenceMeta]);
+
+  // Фоновая предзагрузка русской нейро-озвучки (RUAccent + Silero Eugene) для активного комплекса администратора
+  useEffect(() => {
+    if (activeDrill?.sentenceRu) preloadAdminRussianSpeech(activeDrill.sentenceRu);
+    if (activeDrill?.targetWordTranslation) preloadAdminRussianSpeech(activeDrill.targetWordTranslation);
+  }, [activeDrill]);
 
   // Очистка при размонтировании
   useEffect(() => {

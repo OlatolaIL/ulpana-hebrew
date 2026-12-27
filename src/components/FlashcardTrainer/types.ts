@@ -26,4 +26,5 @@ export interface FlashcardTrainerProps {
     lessonId: number,
     nextTab: 'theory' | 'vocab' | 'exercises' | 'chat' | 'phone'
   ) => void;
+  onOpenAdminTutor?: (words: Word[], title: string) => void;
 }

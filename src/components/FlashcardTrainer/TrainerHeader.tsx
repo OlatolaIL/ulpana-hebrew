@@ -11,8 +11,10 @@ import {
   ArrowRight,
   CheckCircle2,
   Sparkles,
+  Radio,
 } from 'lucide-react';
 import { Word, UserProfile } from '@/types';
+import { isMainAdmin } from '@/lib/vipUsers';
 import { stripNikkud } from '@/lib/transcription';
 import { calculateWordMastery } from '@/lib/storage';
 import { TrainerMode } from './types';
@@ -43,6 +45,7 @@ interface TrainerHeaderProps {
   onPrevWord: () => void;
   onAdvanceNext: () => void;
   onSelectPart: (index: number) => void;
+  onOpenAdminTutor?: () => void;
 }
 
 export const TrainerHeader: React.FC<TrainerHeaderProps> = ({
@@ -71,7 +74,9 @@ export const TrainerHeader: React.FC<TrainerHeaderProps> = ({
   onPrevWord,
   onAdvanceNext,
   onSelectPart,
+  onOpenAdminTutor,
 }) => {
+  const isAdmin = isMainAdmin(userProfile);
   return (
     <div className="space-y-4">
       {/* Заголовок тренировки (если есть customTitle) */}
@@ -330,6 +335,19 @@ export const TrainerHeader: React.FC<TrainerHeaderProps> = ({
                 </>
               )}
             </button>
+
+            {/* Голосовая тренировка карточек с ИИ-Учителем Аври (строго только для главного администратора) */}
+            {isAdmin && onOpenAdminTutor && (
+              <button
+                type="button"
+                onClick={onOpenAdminTutor}
+                className="px-2.5 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/90 hover:bg-emerald-900 text-emerald-300 shadow-xs text-xs font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+                title="Учить эти карточки голосом в режиме Hands-Free с ИИ-Учителем Аври"
+              >
+                <Radio className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>С учителем Аври</span>
+              </button>
+            )}
           </div>
 
           {/* Пагинация */}

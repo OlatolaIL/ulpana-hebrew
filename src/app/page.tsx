@@ -16,7 +16,7 @@ import { SectionGuideDrawer } from '@/components/SectionGuideDrawer';
 import { useGuidePreference } from '@/lib/useGuidePreference';
 import { FeedbackDrawer } from '@/components/FeedbackDrawer';
 import { FeedbackButton } from '@/components/FeedbackButton';
-import { AdminVoiceTutorModal } from '@/components/AdminVoiceTutorModal';
+import { AdminVoiceTutorModal, TutorFlashcardDeck } from '@/components/AdminVoiceTutorModal';
 import { UserProfile, Word, UserSession, ThematicDeck } from '@/types';
 import {
   createGuestProfile,
@@ -126,6 +126,7 @@ export default function Home() {
   const [autoShowGuides] = useGuidePreference();
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [isAdminTutorOpen, setIsAdminTutorOpen] = useState(false);
+  const [tutorFlashcardDeck, setTutorFlashcardDeck] = useState<TutorFlashcardDeck | null>(null);
   const [feedbackLessonTab, setFeedbackLessonTab] = useState<string | undefined>(undefined);
   const [showFloatingFeedback, setShowFloatingFeedback] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -1184,7 +1185,18 @@ export default function Home() {
         onToggleFontStyle={handleToggleFontStyle}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenSubscription={() => setIsSubscriptionModalOpen(true)}
-        onOpenAdminTutor={isMainAdmin(profile) ? () => setIsAdminTutorOpen(true) : undefined}
+        onOpenAdminTutor={
+          isMainAdmin(profile)
+            ? () => {
+                if (currentView === 'flashcards' && flashcardWords.length > 0) {
+                  setTutorFlashcardDeck({ title: flashcardTitle || 'Карточки', words: flashcardWords });
+                } else {
+                  setTutorFlashcardDeck(null);
+                }
+                setIsAdminTutorOpen(true);
+              }
+            : undefined
+        }
         onLogout={handleLogout}
       />
 
@@ -1207,7 +1219,14 @@ export default function Home() {
               setIsChannelModalOpen(true);
             }}
             onResetLessonProgress={handleResetLessonProgress}
-            onOpenAdminTutor={isMainAdmin(profile) ? () => setIsAdminTutorOpen(true) : undefined}
+            onOpenAdminTutor={
+              isMainAdmin(profile)
+                ? () => {
+                    setTutorFlashcardDeck(null);
+                    setIsAdminTutorOpen(true);
+                  }
+                : undefined
+            }
             accessRules={accessRules}
             isEarlyAccessFree={isEarlyAccessFreeStatus}
           />
@@ -1268,6 +1287,14 @@ export default function Home() {
               onContinueLesson={handleContinueLessonFromFlashcards}
               onClose={handleCloseFlashcards}
               onUpdateProfile={handleUpdateProfile}
+              onOpenAdminTutor={
+                isMainAdmin(profile)
+                  ? (words, title) => {
+                      setTutorFlashcardDeck({ title, words });
+                      setIsAdminTutorOpen(true);
+                    }
+                  : undefined
+              }
             />
           </div>
         )}
@@ -1310,7 +1337,18 @@ export default function Home() {
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenSubscription={() => setIsSubscriptionModalOpen(true)}
         onOpenFeedback={() => handleOpenFeedback()}
-        onOpenAdminTutor={isMainAdmin(profile) ? () => setIsAdminTutorOpen(true) : undefined}
+        onOpenAdminTutor={
+          isMainAdmin(profile)
+            ? () => {
+                if (currentView === 'flashcards' && flashcardWords.length > 0) {
+                  setTutorFlashcardDeck({ title: flashcardTitle || 'Карточки', words: flashcardWords });
+                } else {
+                  setTutorFlashcardDeck(null);
+                }
+                setIsAdminTutorOpen(true);
+              }
+            : undefined
+        }
         showFloatingFeedback={showFloatingFeedback}
         onToggleFloatingFeedback={handleToggleFloatingFeedback}
         onLogout={handleLogout}
@@ -1376,7 +1414,10 @@ export default function Home() {
       {isMainAdmin(profile) && currentView === 'lesson' && !isAdminTutorOpen && (
         <button
           type="button"
-          onClick={() => setIsAdminTutorOpen(true)}
+          onClick={() => {
+          setTutorFlashcardDeck(null);
+          setIsAdminTutorOpen(true);
+        }}
           className="fixed bottom-3 left-3 z-40 px-3 py-2 rounded-2xl bg-zinc-900/95 hover:bg-zinc-800 text-emerald-300 border border-emerald-500/40 shadow-lg flex items-center gap-1.5 text-xs font-bold transition active:scale-95 cursor-pointer"
           title="Запустить голосового ИИ-Учителя Аври по этому уроку (Hands-Free)"
         >
@@ -1389,9 +1430,13 @@ export default function Home() {
       {isMainAdmin(profile) && (
         <AdminVoiceTutorModal
           isOpen={isAdminTutorOpen}
-          onClose={() => setIsAdminTutorOpen(false)}
+          onClose={() => {
+            setIsAdminTutorOpen(false);
+            setTutorFlashcardDeck(null);
+          }}
           userProfile={profile}
           initialLessonId={activeLessonId}
+          flashcardDeck={tutorFlashcardDeck}
           onSelectLesson={(nextId) => {
             setActiveLessonId(nextId);
             if (currentView === 'lesson') {

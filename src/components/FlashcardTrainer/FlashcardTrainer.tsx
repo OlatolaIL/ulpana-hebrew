@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import confetti from 'canvas-confetti';
 import { BookOpen } from 'lucide-react';
 import { Word, UserProfile, VerbConjugation } from '@/types';
-import { speakHebrew, speakRussian, stopSpeech } from '@/lib/speech';
+import { speakHebrew, speakRussian, stopSpeech, preloadAdminRussianSpeech } from '@/lib/speech';
 import {
   updateCardSRS,
   loadUserProfile,
@@ -59,6 +59,7 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
   initialCardIndex,
   onCardChange,
   onContinueLesson,
+  onOpenAdminTutor,
 }) => {
   const [masterWords, setMasterWords] = useState<Word[]>(() => {
     const base = lessonId
@@ -136,6 +137,14 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
   const hasComplex = useMemo(() => {
     return hasVerbs || words.some((w) => hasComplexDrill(w));
   }, [words, hasVerbs]);
+
+  // Фоновая предзагрузка русской нейро-озвучки (RUAccent + Silero Eugene) текущей и следующей карточки для администратора
+  useEffect(() => {
+    const cur = words[currentIndex];
+    const nxt = words.length > 1 ? words[(currentIndex + 1) % words.length] : undefined;
+    if (cur?.translation) preloadAdminRussianSpeech(cur.translation);
+    if (nxt?.translation) preloadAdminRussianSpeech(nxt.translation);
+  }, [words, currentIndex]);
 
   const handleShuffleWords = () => {
     setCarouselDirections(generateCarouselDirections(words.length));
@@ -1100,6 +1109,22 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
         onPrevWord={handlePrevWord}
         onAdvanceNext={handleAdvanceNext}
         onSelectPart={handleSelectPart}
+        onOpenAdminTutor={
+          onOpenAdminTutor
+            ? () => {
+                stopSpeech();
+                if (mode === 'auto_audio') handleAutoStop();
+                onOpenAdminTutor(
+                  words,
+                  displayTitle
+                    ? isSplitMode && canSplit && activePartIndex >= 0
+                      ? `${displayTitle} (Часть ${activePartIndex + 1})`
+                      : displayTitle
+                    : 'Карточки'
+                );
+              }
+            : undefined
+        }
       />
 
       {mode === 'flip' && (

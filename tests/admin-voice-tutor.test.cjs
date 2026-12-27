@@ -99,14 +99,33 @@ test('Free Unlimited Neural TTS & Fast Variant 1 Pipeline: AvriNeural Hebrew, He
   assert.match(ttsRouteSrc, /'Content-Type':\s*'audio\/mpeg'/);
   assert.doesNotMatch(ttsRouteSrc, /gemini-2\.5-flash-preview-tts/);
 
-  // 3. Fast Variant 1 pipeline in AdminVoiceTutorModal: 800ms VAD, firstSegmentTts inline pre-synthesis, RU->Hetzner / HE->Edge routing
+  // 3. Fast Variant 1 pipeline + 5-Stage Pedagogy & Flashcards integration:
+  //    800ms VAD, firstSegmentTts inline pre-synthesis, RU->Hetzner / HE->Edge routing,
+  //    5 lesson stages (theory/vocab/exercises/roleplay/phone) + flashcards mode & mark_card_srs
   assert.match(modalSrc, /silenceStartMsRef\.current >= 800/);
   assert.match(modalSrc, /firstSegmentTts:\s*true/);
   assert.match(modalSrc, /if \(seg\.lang === 'ru'\)\s*\{\s*return \(await fetchFromHetzner\(\)\)/);
+  assert.match(modalSrc, /'1\. Теория'/);
+  assert.match(modalSrc, /'2\. Учить слова'/);
+  assert.match(modalSrc, /act\.type === 'mark_card_srs'/);
 
-  // 4. speakRussian calls window.speechSynthesis.speak(utterance) synchronously (no setTimeout(..., 15) breaking mobile User Activation)
+  // 4. FlashcardTrainer integration: admin-only button in TrainerHeader + preloadAdminRussianSpeech in FlashcardTrainer/ComplexDrillMode
+  const trainerHeaderSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/FlashcardTrainer/TrainerHeader.tsx'),
+    'utf8'
+  );
+  const trainerSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/FlashcardTrainer/FlashcardTrainer.tsx'),
+    'utf8'
+  );
+  assert.match(trainerHeaderSrc, /isAdmin && onOpenAdminTutor && \(/);
+  assert.match(trainerHeaderSrc, /С учителем Аври/);
+  assert.match(trainerSrc, /preloadAdminRussianSpeech/);
+  assert.match(speechSrc, /export function preloadAdminRussianSpeech/);
+
+  // 5. speakRussian calls window.speechSynthesis.speak(utterance) synchronously (no setTimeout(..., 15) breaking mobile User Activation)
   const speakRuIdx = speechSrc.indexOf('export function speakRussian');
   assert.ok(speakRuIdx !== -1, 'speakRussian must exist');
-  const speakRuBody = speechSrc.slice(speakRuIdx, speakRuIdx + 3600);
+  const speakRuBody = speechSrc.slice(speakRuIdx, speakRuIdx + 5500);
   assert.doesNotMatch(speakRuBody, /},\s*15\)/);
 });

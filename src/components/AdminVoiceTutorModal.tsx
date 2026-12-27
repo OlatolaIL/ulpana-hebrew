@@ -30,16 +30,32 @@ import { stripNikkud, tokenizeText } from '@/lib/transcription';
 import {
   addWordToPersonalDict,
   markLessonTabCompleted,
+  updateCardSRS,
   loadUserProfile,
 } from '@/lib/storage';
 import { computeFrameRmsDb, encodePcmChunksToWav } from '@/lib/wavEncoder';
 import { WordLookupModal } from './WordLookupModal';
+
+export type TutorStartMode =
+  | 'teach'
+  | 'theory'
+  | 'vocab'
+  | 'exercises'
+  | 'roleplay'
+  | 'phone'
+  | 'flashcards';
+
+export interface TutorFlashcardDeck {
+  title: string;
+  words: Word[];
+}
 
 export interface AdminVoiceTutorModalProps {
   isOpen: boolean;
   onClose: () => void;
   userProfile: UserProfile;
   initialLessonId?: number;
+  flashcardDeck?: TutorFlashcardDeck | null;
   onSelectLesson?: (lessonId: number) => void;
   onUpdateProfile?: (updated: UserProfile) => void;
 }
@@ -68,9 +84,17 @@ interface SpeechSegment {
 }
 
 interface TutorAction {
-  type: 'select_lesson' | 'complete_stage' | 'add_vocab' | 'set_speed' | 'end_session';
+  type:
+    | 'select_lesson'
+    | 'complete_stage'
+    | 'add_vocab'
+    | 'mark_card_srs'
+    | 'set_speed'
+    | 'end_session';
   lessonId?: number;
   stage?: string;
+  wordId?: string;
+  remembered?: boolean;
   hebrew?: string;
   hebrewPlain?: string;
   transcription?: string;
@@ -85,6 +109,7 @@ interface TutorTurnResponse {
   silentOrNoise?: boolean;
   heardTranscript?: string;
   mode?: string;
+  currentStage?: string;
   speechSegments?: SpeechSegment[];
   displayHebrew?: string;
   displayTranscription?: string;
@@ -114,6 +139,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   onClose,
   userProfile,
   initialLessonId = 1,
+  flashcardDeck = null,
   onSelectLesson,
   onUpdateProfile,
 }) => {
@@ -122,7 +148,8 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   const [phase, setPhase] = useState<TutorPhase>('idle');
   const [lessonId, setLessonId] = useState<number>(initialLessonId || 1);
   const [selectedModel, setSelectedModel] = useState<TutorModelId>('gemini-helium-low');
-  const [startMode, setStartMode] = useState<'teach' | 'roleplay'>('teach');
+  const [startMode, setStartMode] = useState<TutorStartMode>('teach');
+  const [currentStage, setCurrentStage] = useState<string>('theory');
   const [bargeInEnabled, setBargeInEnabled] = useState<boolean>(true);
   // Живая разговорная скорость учителя по умолчанию 1.0x (не замедленная 0.7x от карточек слов)
   const [tutorSpeed, setTutorSpeed] = useState<number>(1.0);
@@ -189,11 +216,20 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   }, [selectedModel]);
 
   useEffect(() => {
-    if (isOpen && phase === 'idle' && initialLessonId) {
-      setLessonId(initialLessonId);
-      lessonIdRef.current = initialLessonId;
+    if (isOpen && phase === 'idle') {
+      if (initialLessonId) {
+        setLessonId(initialLessonId);
+        lessonIdRef.current = initialLessonId;
+      }
+      if (flashcardDeck && flashcardDeck.words.length > 0) {
+        setStartMode('flashcards');
+        setCurrentStage('flashcards');
+      } else if (startMode === 'flashcards') {
+        setStartMode('teach');
+        setCurrentStage('theory');
+      }
     }
-  }, [isOpen, initialLessonId, phase]);
+  }, [isOpen, initialLessonId, flashcardDeck, phase, startMode]);
 
   const setPhaseSync = useCallback((next: TutorPhase) => {
     phaseRef.current = next;
@@ -599,6 +635,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
             } else {
               await speakRussian(seg.text, {
                 rate: Math.min(1.25, Math.max(0.85, userRate)),
+                skipAdminNeural: true,
               });
             }
           }
@@ -669,6 +706,22 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           profileRef.current = refreshed;
           onUpdateProfile?.(refreshed);
           showToast(`В личный словарь: ${added.hebrew} — ${added.translation}`);
+        } else if (act.type === 'mark_card_srs' && (act.wordId || act.hebrew)) {
+          const cleanH = stripNikkud(act.hebrew || '').trim();
+          const targetId = (act.wordId || '').trim() || cleanH;
+          if (targetId) {
+            updateCardSRS(targetId, act.remembered === false ? 1 : 4, cleanH || undefined);
+            const refreshed = loadUserProfile();
+            profileRef.current = refreshed;
+            onUpdateProfile?.(refreshed);
+            if (act.hebrew) {
+              showToast(
+                act.remembered === false
+                  ? `Повторим позже: ${act.hebrew}`
+                  : `Запомнили карточку: ${act.hebrew}`
+              );
+            }
+          }
         } else if (act.type === 'set_speed' && typeof act.rate === 'number') {
           const nextRate = Math.max(0.75, Math.min(1.3, Number(act.rate)));
           tutorSpeedRef.current = nextRate;
@@ -699,6 +752,9 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         return;
       }
 
+      if (data.currentStage) {
+        setCurrentStage(data.currentStage);
+      }
       if (data.heardTranscript) {
         setHeardTranscript(data.heardTranscript);
       }
@@ -973,10 +1029,14 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
 
   // Единый клик старта Hands-Free урока (разблокирует звук, WakeLock, микрофон и вызывает учителя)
   const startHandsFreeSession = useCallback(
-    async (overrideLessonId?: number) => {
+    async (overrideLessonId?: number, overrideMode?: TutorStartMode) => {
       const targetLesson = overrideLessonId ?? lessonIdRef.current;
+      const effectiveMode = overrideMode ?? startMode;
       lessonIdRef.current = targetLesson;
       setLessonId(targetLesson);
+      if (overrideMode) {
+        setStartMode(overrideMode);
+      }
       setErrorMessage(null);
 
       // 1. Строго синхронная разблокировка звука в стеке клика (iOS Safari / Android Chrome invariant)
@@ -993,6 +1053,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         }
       } catch {}
 
+      stopTeacherAudio();
       setPhaseSync('connecting');
       void fetch('/api/admin/tutor/tts', { method: 'GET', cache: 'no-store' }).catch(() => {});
 
@@ -1016,7 +1077,14 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
             lessonId: targetLesson,
             model: modelRef.current,
             reset: true,
-            mode: startMode,
+            mode: effectiveMode,
+            customDeck:
+              effectiveMode === 'flashcards' && flashcardDeck && flashcardDeck.words.length > 0
+                ? {
+                    title: flashcardDeck.title,
+                    words: flashcardDeck.words.slice(0, 45),
+                  }
+                : undefined,
             skipTts: true,
             firstSegmentTts: true,
             profileSummary: {
@@ -1046,7 +1114,9 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       acquireWakeLock,
       initContinuousMicrophone,
       ensureBridgeCredentials,
+      stopTeacherAudio,
       startMode,
+      flashcardDeck,
       applyTutorResponse,
       setPhaseSync,
     ]
@@ -1081,7 +1151,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       : phase === 'listening'
       ? 'Слушаю вас — просто говорите вслух...'
       : phase === 'recording'
-      ? 'Слышу вас... (пауза 1.2с отправит ответ)'
+      ? 'Слышу вас... (пауза 0.8с отправит ответ)'
       : phase === 'thinking'
       ? 'Аври обдумывает ваш ответ...'
       : phase === 'paused'
@@ -1130,7 +1200,9 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
               )}
             </div>
             <p className="text-xs text-zinc-400 truncate">
-              Урок {lessonId}: {currentLesson.titleRussian} ({currentLesson.titleHebrew})
+              {startMode === 'flashcards' && flashcardDeck
+                ? `Колода: ${flashcardDeck.title} (${flashcardDeck.words.length} карт.)`
+                : `Урок ${lessonId}: ${currentLesson.titleRussian} (${currentLesson.titleHebrew})`}
             </p>
           </div>
         </div>
@@ -1195,64 +1267,101 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       )}
 
       {/* Центральная OLED-сцена Hands-Free */}
-      <div className="flex-1 max-w-3xl w-full mx-auto px-4 py-6 flex flex-col items-center justify-between gap-6">
-        {/* Переключатели режима старта и Barge-In */}
-        <div className="w-full flex flex-wrap items-center justify-center gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => setStartMode('teach')}
-            className={`px-3.5 py-1.5 rounded-full font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
-              startMode === 'teach'
-                ? 'bg-blue-600/25 border-blue-500 text-blue-200'
-                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Вести по уроку</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setStartMode('roleplay')}
-            className={`px-3.5 py-1.5 rounded-full font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
-              startMode === 'roleplay'
-                ? 'bg-purple-600/25 border-purple-500 text-purple-200'
-                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Сразу живой диалог</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setBargeInEnabled((v) => !v)}
-            className={`px-3.5 py-1.5 rounded-full font-semibold border transition cursor-pointer ${
-              bargeInEnabled
-                ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300'
-                : 'bg-zinc-900 border-zinc-800 text-zinc-500'
-            }`}
-            title="Позволяет прервать речь учителя своим голосом без нажатия кнопок"
-          >
-            {bargeInEnabled ? 'Перебивание голосом: ВКЛ' : 'Перебивание голосом: ВЫКЛ'}
-          </button>
-          {/* Переключатель скорости живого голоса учителя */}
-          <button
-            type="button"
-            onClick={() => {
-              const next = tutorSpeed === 1.0 ? 1.12 : tutorSpeed > 1.0 ? 0.88 : 1.0;
-              setTutorSpeed(next);
-              tutorSpeedRef.current = next;
-            }}
-            className="px-3 py-1.5 rounded-full font-semibold border bg-zinc-900 border-zinc-700 text-zinc-200 hover:border-blue-500 transition cursor-pointer"
-            title="Переключить темп речи учителя (0.88× / 1.0× / 1.12×)"
-          >
-            Темп: {tutorSpeed}×
-          </button>
-          {lastLatencyMs !== null && (
-            <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-500 flex items-center gap-1">
-              <Cpu className="w-3 h-3" />
-              <span>{(lastLatencyMs / 1000).toFixed(1)}с</span>
-            </span>
-          )}
+      <div className="flex-1 max-w-3xl w-full mx-auto px-4 py-5 flex flex-col items-center justify-between gap-5">
+        {/* Переключатели этапов урока (Теория -> Словарь -> Фразы -> Диалог -> Звонок) + Колода карточек */}
+        <div className="w-full space-y-2">
+          <div className="w-full flex flex-wrap items-center justify-center gap-1.5 text-xs">
+            {flashcardDeck && flashcardDeck.words.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStartMode('flashcards');
+                  setCurrentStage('flashcards');
+                  if (phase !== 'idle') void startHandsFreeSession(lessonId, 'flashcards');
+                }}
+                className={`px-3 py-1.5 rounded-full font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                  startMode === 'flashcards' || currentStage === 'flashcards'
+                    ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
+                    : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Карточки ({flashcardDeck.words.length})</span>
+              </button>
+            )}
+
+            {(
+              [
+                { id: 'teach', stage: 'all', label: 'Полный урок (1→5)' },
+                { id: 'theory', stage: 'theory', label: '1. Теория' },
+                { id: 'vocab', stage: 'vocab', label: '2. Учить слова' },
+                { id: 'exercises', stage: 'exercises', label: '3. Фразы' },
+                { id: 'roleplay', stage: 'chat', label: '4. Диалог' },
+                { id: 'phone', stage: 'phone', label: '5. Звонок' },
+              ] as const
+            ).map((item) => {
+              const isSelected =
+                phase === 'idle'
+                  ? startMode === item.id
+                  : item.stage === 'all'
+                  ? startMode === 'teach'
+                  : currentStage === item.stage;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setStartMode(item.id);
+                    if (item.stage !== 'all') setCurrentStage(item.stage);
+                    if (phase !== 'idle') {
+                      void startHandsFreeSession(lessonId, item.id);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-full font-semibold border transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-blue-600/25 border-blue-400 text-blue-200'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Настройки перебивания и темпа */}
+          <div className="w-full flex flex-wrap items-center justify-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setBargeInEnabled((v) => !v)}
+              className={`px-3 py-1 rounded-full font-semibold border transition cursor-pointer ${
+                bargeInEnabled
+                  ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300'
+                  : 'bg-zinc-900 border-zinc-800 text-zinc-500'
+              }`}
+              title="Позволяет прервать речь учителя своим голосом без нажатия кнопок"
+            >
+              {bargeInEnabled ? 'Перебивание: ВКЛ' : 'Перебивание: ВЫКЛ'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = tutorSpeed === 1.0 ? 1.12 : tutorSpeed > 1.0 ? 0.88 : 1.0;
+                setTutorSpeed(next);
+                tutorSpeedRef.current = next;
+              }}
+              className="px-3 py-1 rounded-full font-semibold border bg-zinc-900 border-zinc-700 text-zinc-200 hover:border-blue-500 transition cursor-pointer"
+              title="Переключить темп речи учителя (0.88× / 1.0× / 1.12×)"
+            >
+              Темп: {tutorSpeed}×
+            </button>
+            {lastLatencyMs !== null && (
+              <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-500 flex items-center gap-1">
+                <Cpu className="w-3 h-3" />
+                <span>{(lastLatencyMs / 1000).toFixed(1)}с</span>
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Крупная карточка текущей ключевой фразы урока (R-04, R-17, R-20: кликабельные слова!) */}
