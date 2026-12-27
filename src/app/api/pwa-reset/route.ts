@@ -120,7 +120,7 @@ export async function GET() {
         if (d && d.authenticated && d.user) {
           var u = d.user;
           var tgId = Number(u.telegramId || (typeof u.id === 'string' && u.id.indexOf('tg_') === 0 ? u.id.slice(3) : 0));
-          var adminIds = [8903218603, 5287355805, 8215851];
+          var adminIds = [8903218603, 368679851, 8215851];
           var isAdm = adminIds.indexOf(tgId) !== -1 || u.subscriptionTier === 'admin';
           acctEl.innerHTML =
             '<div>Вход: <b>' + esc(u.name) + '</b> ' + (u.username ? '(@' + esc(u.username) + ')' : '') + '</div>' +
