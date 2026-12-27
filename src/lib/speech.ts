@@ -456,6 +456,10 @@ const CURATED_STUDIO_AUDIO: Record<string, string> = {
   'בָּאסָה': '/audio/words/baasa.mp3',
   'יאללה': '/audio/words/yalla.mp3',
   'יַאלְלָה': '/audio/words/yalla.mp3',
+  'מים': '/audio/words/mayim.mp3',
+  'מַיִם': '/audio/words/mayim.mp3',
+  'מַיִּים': '/audio/words/mayim.mp3',
+  'מיים': '/audio/words/mayim.mp3',
   // Огласованные формы омографа את (местоимение «ты» ж.р., Pealim ID 4645)
   'אַתְּ': 'https://audio.pealim.com/v0/sv/sv6n9j9pyogt.mp3',
   'אַתְּ': 'https://audio.pealim.com/v0/sv/sv6n9j9pyogt.mp3',
@@ -636,7 +640,10 @@ export function getAvailableHebrewVoices(): SpeechSynthesisVoice[] {
  */
 export function getStudioAudioForWord(word: string): string | null {
   if (!word) return null;
-  const trimmed = word.trim();
+  const trimmed = word
+    .trim()
+    .replace(/^[.,!?:;«»()[\]{}—\-]+|[.,!?:;«»()[\]{}—\-]+$/g, '')
+    .trim();
   const nfcWord = trimmed.normalize('NFC');
   const clean = stripNikkud(trimmed).trim();
   if (!clean || clean.includes(' ')) return null;

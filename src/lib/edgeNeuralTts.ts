@@ -325,18 +325,20 @@ export function normalizeHebrewForEdgeNeural(text: string): string {
     .replace(/([לבמה]?)אולפן/g, '$1אוּלְפָּן')
     .replace(/לִשְׁנַיִם/g, 'לשניים');
 
+  // В Edge Neural (AvriNeural) двойной йод מַיִּים смещает ударение на конец ("маи́м/мейм"),
+  // тогда как канонический одинарный йод מַיִם звучит эталонно ("ма́йим")
   res = res.replace(
-    /(^|[\s.,!?:;«»"״׳()[\]{}—])([בלהומכ]?[\u0591-\u05C7]*)מ[\u0591-\u05C7]*י[\u0591-\u05C7]*ם(?=[\s.,!?:;«»"״׳()[\]{}—]|$)/g,
+    /(^|[\s.,!?:;«»"״׳()[\]{}—])([בלהומכ]?[\u0591-\u05C7]*)מ[\u0591-\u05C7]*י[\u0591-\u05C7]*י?[\u0591-\u05C7]*ם(?=[\s.,!?:;«»"״׳()[\]{}—]|$)/g,
     (_m, p1, prefix) => {
       const p = prefix || '';
-      if (!p) return `${p1}מַיִּים`;
-      if (p.includes('בַּ') || p.includes('בַּ') || p.includes('בַ') || p === 'ב') return `${p1}בַּמַּיִּים`;
-      if (p.includes('בְּ') || p.includes('בְּ') || p.includes('בְ')) return `${p1}בְּמַיִּים`;
-      if (p.includes('הַ') || p === 'ה') return `${p1}הַמַּיִּים`;
-      if (p.includes('וּ') || p.includes('וְ') || p === 'ו') return `${p1}וּמַיִּים`;
-      if (p.includes('לַ') || p.includes('לְ') || p === 'ל') return `${p1}לַמַּיִּים`;
-      if (p.includes('מִ') || p.includes('מֵ') || p === 'מ') return `${p1}מִמַּיִּים`;
-      return `${p1}${p}מַיִּים`;
+      if (!p) return `${p1}מַיִם`;
+      if (p.includes('בַּ') || p.includes('בַּ') || p.includes('בַ') || p === 'ב') return `${p1}בַּמַּיִם`;
+      if (p.includes('בְּ') || p.includes('בְּ') || p.includes('בְ')) return `${p1}בְּמַיִם`;
+      if (p.includes('הַ') || p === 'ה') return `${p1}הַמַּיִם`;
+      if (p.includes('וּ') || p.includes('וְ') || p === 'ו') return `${p1}וּמַיִם`;
+      if (p.includes('לַ') || p.includes('לְ') || p === 'ל') return `${p1}לַמַּיִם`;
+      if (p.includes('מִ') || p.includes('מֵ') || p === 'מ') return `${p1}מִמַּיִם`;
+      return `${p1}${p}מַיִם`;
     }
   );
 

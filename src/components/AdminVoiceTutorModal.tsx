@@ -178,7 +178,9 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   const credsRef = useRef<BridgeCredentials | null>(null);
   const playbackEpochRef = useRef<number>(0);
   const persistentAudioRef = useRef<HTMLAudioElement | null>(null);
+  const secondaryAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
+  const preloadedObjectUrlRef = useRef<string | null>(null);
   const wakeLockRef = useRef<any>(null);
 
   // Web Audio / Microphone VAD refs
@@ -291,19 +293,24 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   const stopTeacherAudio = useCallback(() => {
     playbackEpochRef.current += 1;
     stopSpeech();
-    const audioEl = persistentAudioRef.current;
-    if (audioEl) {
-      try {
-        audioEl.onended = null;
-        audioEl.onerror = null;
-        audioEl.pause();
-      } catch {}
+    for (const audioEl of [persistentAudioRef.current, secondaryAudioRef.current]) {
+      if (audioEl) {
+        try {
+          audioEl.onended = null;
+          audioEl.onerror = null;
+          audioEl.pause();
+        } catch {}
+      }
     }
-    if (activeObjectUrlRef.current) {
-      try {
-        URL.revokeObjectURL(activeObjectUrlRef.current);
-      } catch {}
-      activeObjectUrlRef.current = null;
+    for (const ref of [activeObjectUrlRef, preloadedObjectUrlRef]) {
+      if (ref.current) {
+        if (ref.current.startsWith('blob:')) {
+          try {
+            URL.revokeObjectURL(ref.current);
+          } catch {}
+        }
+        ref.current = null;
+      }
     }
   }, []);
 
@@ -471,12 +478,18 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
     [ensureBridgeCredentials]
   );
 
-  // Воспроизведение одного MP3 URL или Base64 через разблокированный persistentAudioRef
+  // Воспроизведение одного MP3/WAV URL через выбранный разблокированный слот (<audio> A или B) для нулевой паузы между RU и HE
   const playUrlOnPersistentAudio = useCallback(
-    (srcUrl: string, rate: number, epoch: number, revokeAfter: boolean): Promise<boolean> => {
+    (
+      srcUrl: string,
+      rate: number,
+      epoch: number,
+      revokeAfter: boolean,
+      slotIdx: number = 0
+    ): Promise<boolean> => {
       return new Promise((resolve) => {
         if (playbackEpochRef.current !== epoch) {
-          if (revokeAfter) {
+          if (revokeAfter && srcUrl.startsWith('blob:')) {
             try {
               URL.revokeObjectURL(srcUrl);
             } catch {}
@@ -484,9 +497,10 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           resolve(false);
           return;
         }
-        const audioEl = persistentAudioRef.current;
+        const pool = [persistentAudioRef.current, secondaryAudioRef.current];
+        const audioEl = pool[slotIdx % 2] || persistentAudioRef.current;
         if (!audioEl) {
-          if (revokeAfter) {
+          if (revokeAfter && srcUrl.startsWith('blob:')) {
             try {
               URL.revokeObjectURL(srcUrl);
             } catch {}
@@ -495,11 +509,16 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           return;
         }
 
-        if (activeObjectUrlRef.current) {
-          try {
-            URL.revokeObjectURL(activeObjectUrlRef.current);
-          } catch {}
+        if (activeObjectUrlRef.current && activeObjectUrlRef.current !== srcUrl) {
+          if (activeObjectUrlRef.current.startsWith('blob:')) {
+            try {
+              URL.revokeObjectURL(activeObjectUrlRef.current);
+            } catch {}
+          }
           activeObjectUrlRef.current = null;
+        }
+        if (preloadedObjectUrlRef.current === srcUrl) {
+          preloadedObjectUrlRef.current = null;
         }
         if (revokeAfter) {
           activeObjectUrlRef.current = srcUrl;
@@ -513,9 +532,11 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           audioEl.onended = null;
           audioEl.onerror = null;
           if (revokeAfter && activeObjectUrlRef.current === srcUrl) {
-            try {
-              URL.revokeObjectURL(srcUrl);
-            } catch {}
+            if (srcUrl.startsWith('blob:')) {
+              try {
+                URL.revokeObjectURL(srcUrl);
+              } catch {}
+            }
             activeObjectUrlRef.current = null;
           }
           resolve(ok);
@@ -525,10 +546,12 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
 
         audioEl.onended = () => finish(true);
         audioEl.onerror = () => finish(false);
-        audioEl.src = srcUrl;
+        if (audioEl.src !== srcUrl) {
+          audioEl.src = srcUrl;
+        }
         (audioEl as any).preservesPitch = true;
         (audioEl as any).webkitPreservesPitch = true;
-        // R-17: строго соблюдаем скорость речи из профиля пользователя
+        // R-17: строго соблюдаем скорость речи
         audioEl.playbackRate = Math.max(0.55, Math.min(1.4, rate));
 
         const p = audioEl.play();
@@ -597,53 +620,168 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         }
       }
 
-      // Конвейер префетча «1 сегмент вперёд» (1-ahead pipeline):
-      // держит строго 1 запрос одновременно к тёплому WebSocket-каналу на Vercel (0% rate-limit),
-      // синтезируя сегмент i+1 (~0.35с) фоном, пока звучит сегмент i!
-      let nextPrefetch: Promise<string | null> | null =
-        groupedSegments.length > 0 ? fetchSegmentAudioObjectUrl(groupedSegments[0]) : null;
+      // Мгновенный пакетный префетч ВСЕХ сегментов хода одновременно со стартом первого сегмента:
+      //   1) встроенные inline-сегменты (seg.audioBase64) и студийные слова Pealim/CURATED_STUDIO_AUDIO готовы за 0 мс;
+      //   2) все остальные he-сегменты уходят ОДНИМ пакетным запросом в /api/admin/tutor/tts (один тёплый WebSocket на iad1);
+      //   3) все остальные ru-сегменты уходят ОДНИМ пакетным запросом в Hetzner /tts (RUAccent + Silero с подрезкой хвостовой тишины).
+      // Плюс двойной <audio> буфер (A/B flip-flop) заранее декодирует сегмент i+1, пока звучит сегмент i -> переход RU <-> HE за ~20 мс!
+      const b64ToBlobUrl = (b64: string, mime: string): string | null => {
+        try {
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+          return URL.createObjectURL(new Blob([bytes], { type: mime || 'audio/wav' }));
+        } catch {
+          return null;
+        }
+      };
+
+      const resolvers: Array<(url: string | null) => void> = [];
+      const segPromises: Array<Promise<string | null>> = groupedSegments.map(
+        () =>
+          new Promise<string | null>((res) => {
+            resolvers.push(res);
+          })
+      );
+
+      const heBatch: Array<{ id: number; text: string; lang: 'he' }> = [];
+      const ruBatch: Array<{ id: number; text: string; lang: 'ru' }> = [];
+
+      groupedSegments.forEach((seg, idx) => {
+        if (seg.audioBase64) {
+          resolvers[idx](b64ToBlobUrl(seg.audioBase64, seg.audioMime || 'audio/wav'));
+          return;
+        }
+        if (seg.lang === 'he') {
+          const cleanHe = stripNikkud(seg.text)
+            .replace(/[.,!?:;«»"״׳()[\]{}—\-]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const studioUrl =
+            cleanHe && !cleanHe.includes(' ')
+              ? getStudioAudioForWord(seg.text)
+              : getCuratedSentenceAudio(seg.text, 'male');
+          if (studioUrl) {
+            resolvers[idx](studioUrl);
+            return;
+          }
+          heBatch.push({ id: idx, text: seg.text, lang: 'he' });
+        } else {
+          ruBatch.push({ id: idx, text: seg.text, lang: 'ru' });
+        }
+      });
+
+      if (heBatch.length > 0) {
+        void (async () => {
+          const unresolved = new Set(heBatch.map((b) => b.id));
+          try {
+            const res = await fetch('/api/admin/tutor/tts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ batch: heBatch }),
+            });
+            if (res.ok) {
+              const data = await res.json();
+              for (const item of data?.items || []) {
+                const idx = Number(item?.id);
+                if (item?.ok && item.audioBase64 && unresolved.has(idx)) {
+                  unresolved.delete(idx);
+                  resolvers[idx](b64ToBlobUrl(item.audioBase64, item.audioMime || 'audio/mpeg'));
+                }
+              }
+            }
+          } catch {}
+          for (const idx of unresolved) {
+            resolvers[idx](await fetchSegmentAudioObjectUrl(groupedSegments[idx]));
+          }
+        })();
+      }
+
+      if (ruBatch.length > 0) {
+        void (async () => {
+          const unresolved = new Set(ruBatch.map((b) => b.id));
+          try {
+            const creds = await ensureBridgeCredentials();
+            const hRes = await fetch(`${creds.bridgeUrl}/tts`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${creds.token}`,
+              },
+              body: JSON.stringify({ batch: ruBatch }),
+            });
+            if (hRes.ok) {
+              const hData = await hRes.json();
+              for (const item of hData?.items || []) {
+                const idx = Number(item?.id);
+                if (item?.ok && item.audioBase64 && unresolved.has(idx)) {
+                  unresolved.delete(idx);
+                  resolvers[idx](b64ToBlobUrl(item.audioBase64, item.audioMime || 'audio/wav'));
+                }
+              }
+            }
+          } catch {}
+          for (const idx of unresolved) {
+            resolvers[idx](await fetchSegmentAudioObjectUrl(groupedSegments[idx]));
+          }
+        })();
+      }
+
+      const revokeUnusedFrom = (startIdx: number) => {
+        for (let j = startIdx; j < segPromises.length; j++) {
+          segPromises[j].then((u) => {
+            if (u && u.startsWith('blob:')) {
+              try {
+                URL.revokeObjectURL(u);
+              } catch {}
+            }
+          });
+        }
+      };
 
       for (let i = 0; i < groupedSegments.length; i++) {
         if (playbackEpochRef.current !== epoch) {
-          if (nextPrefetch) {
-            nextPrefetch.then((u) => {
-              if (u) {
-                try {
-                  URL.revokeObjectURL(u);
-                } catch {}
-              }
-            });
-          }
+          revokeUnusedFrom(i);
           return;
         }
         const seg = groupedSegments[i];
         setActiveCaption(seg.text);
 
-        const curPrefetch = nextPrefetch;
-        const objUrl = curPrefetch ? await curPrefetch : null;
+        const objUrl = await segPromises[i];
 
         if (playbackEpochRef.current !== epoch) {
-          if (objUrl) {
+          if (objUrl && objUrl.startsWith('blob:')) {
             try {
               URL.revokeObjectURL(objUrl);
             } catch {}
           }
+          revokeUnusedFrom(i + 1);
           return;
         }
 
-        // Как только аудио сегмента i получено — сразу запускаем фоновый синтез сегмента i+1 на время звучания сегмента i
-        nextPrefetch =
-          i + 1 < groupedSegments.length ? fetchSegmentAudioObjectUrl(groupedSegments[i + 1]) : null;
+        // Пока сейчас зазвучит слот (i % 2), как только готов URL сегмента (i + 1) — заранее прогреваем декодер во втором <audio> слоте!
+        if (i + 1 < segPromises.length) {
+          const nextSlotEl = [persistentAudioRef.current, secondaryAudioRef.current][(i + 1) % 2];
+          void segPromises[i + 1].then((nextUrl) => {
+            if (playbackEpochRef.current === epoch && nextUrl && nextSlotEl) {
+              try {
+                preloadedObjectUrlRef.current = nextUrl.startsWith('blob:') ? nextUrl : null;
+                nextSlotEl.src = nextUrl;
+                nextSlotEl.load();
+              } catch {}
+            }
+          });
+        }
 
         // В живом диалоге с учителем используем естественную разговорную скорость tutorSpeed (по умолчанию 1.0x)
         const userRate = tutorSpeedRef.current || 1.0;
 
         let playedOk = false;
 
-        // 1. Нейро-голос или студийная запись Pealim (не делаем URL.revokeObjectURL для статических путей /audio/...)
+        // 1. Нейро-голос или студийная запись Pealim через чередующийся аудио-слот (0 мс на декодирование следующего сегмента!)
         if (objUrl && playbackEpochRef.current === epoch) {
           const isBlobUrl = objUrl.startsWith('blob:');
-          playedOk = await playUrlOnPersistentAudio(objUrl, userRate, epoch, isBlobUrl);
+          playedOk = await playUrlOnPersistentAudio(objUrl, userRate, epoch, isBlobUrl, i % 2);
         }
 
         // 2. Аварийный фолбэк ТОЛЬКО если все серверные ключи Gemini TTS недоступны (с соблюдением R-17 и R-24)
@@ -1070,13 +1208,18 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       }
       setErrorMessage(null);
 
-      // 1. Строго синхронная разблокировка звука в стеке клика (iOS Safari / Android Chrome invariant)
+      // 1. Строго синхронная разблокировка ОБОИХ слотов звука (A/B flip-flop) в стеке клика (iOS Safari / Android Chrome invariant)
       try {
         if (!persistentAudioRef.current) {
           persistentAudioRef.current = new Audio();
         }
+        if (!secondaryAudioRef.current) {
+          secondaryAudioRef.current = new Audio();
+        }
         persistentAudioRef.current.src = SILENT_UNLOCK_WAV;
         persistentAudioRef.current.play().catch(() => {});
+        secondaryAudioRef.current.src = SILENT_UNLOCK_WAV;
+        secondaryAudioRef.current.play().catch(() => {});
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
           const u = new SpeechSynthesisUtterance('');
           u.volume = 0;

@@ -99,12 +99,12 @@ test('Free Unlimited Neural TTS & Fast Variant 1 Pipeline: AvriNeural Hebrew, He
   assert.match(ttsRouteSrc, /'Content-Type':\s*'audio\/mpeg'/);
   assert.doesNotMatch(ttsRouteSrc, /gemini-2\.5-flash-preview-tts/);
 
-  // 3. Fast Variant 1 pipeline + 5-Stage Pedagogy & Flashcards integration:
-  //    800ms VAD, firstSegmentTts inline pre-synthesis, RU->Hetzner / HE->Edge routing,
-  //    5 lesson stages (theory/vocab/exercises/roleplay/phone) + flashcards mode & mark_card_srs
+  // 3. Fast Variant 1 pipeline + 5-Stage Pedagogy, Batch RU/HE Prefetch, Dual Audio Flip-Flop & Flashcards integration:
   assert.match(modalSrc, /silenceStartMsRef\.current >= 800/);
   assert.match(modalSrc, /firstSegmentTts:\s*true/);
-  assert.match(modalSrc, /if \(seg\.lang === 'ru'\)\s*\{\s*return \(await fetchFromHetzner\(\)\)/);
+  assert.match(modalSrc, /secondaryAudioRef/);
+  assert.match(modalSrc, /JSON\.stringify\(\{\s*batch:\s*heBatch\s*\}\)/);
+  assert.match(modalSrc, /JSON\.stringify\(\{\s*batch:\s*ruBatch\s*\}\)/);
   assert.match(modalSrc, /'1\. Теория'/);
   assert.match(modalSrc, /'2\. Учить слова'/);
   assert.match(modalSrc, /act\.type === 'mark_card_srs'/);

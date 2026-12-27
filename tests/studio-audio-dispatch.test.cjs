@@ -159,6 +159,9 @@ test('getStudioAudioForWord: curated studio audio overrides for slang words and 
   assert.equal(getStudioAudioForWord('בָּאסָה'), '/audio/words/baasa.mp3');
   assert.equal(getStudioAudioForWord('יאללה'), '/audio/words/yalla.mp3');
   assert.equal(getStudioAudioForWord('יַאלְלָה'), '/audio/words/yalla.mp3');
+  assert.equal(getStudioAudioForWord('מַיִם'), '/audio/words/mayim.mp3');
+  assert.equal(getStudioAudioForWord('מַיִם.'), '/audio/words/mayim.mp3');
+  assert.equal(getStudioAudioForWord('מים?'), '/audio/words/mayim.mp3');
 });
 
 test('getCuratedSentenceAudio: returns pre-rendered audio for all 9 slang sentences (R-24)', () => {
