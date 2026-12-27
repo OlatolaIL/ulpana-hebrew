@@ -19,8 +19,8 @@ async function getOrSynthMp3(rawText: string, lang: 'he' | 'ru'): Promise<{ buf:
   const { buffer, voiceUsed } = await synthesizeEdgeNeuralMp3({
     text: rawText,
     lang,
-    timeoutMs: 8500,
-    maxRetries: 2,
+    timeoutMs: 3800,
+    maxRetries: 1,
   });
   if (!buffer || buffer.length <= 200) {
     throw new Error('Empty neural audio response');

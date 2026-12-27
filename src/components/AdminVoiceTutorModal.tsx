@@ -182,6 +182,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   const activeObjectUrlRef = useRef<string | null>(null);
   const preloadedObjectUrlRef = useRef<string | null>(null);
   const activePlaybackCancelRef = useRef<(() => void) | null>(null);
+  const echoGuardUntilRef = useRef<number>(0);
   const wakeLockRef = useRef<any>(null);
 
   // Web Audio / Microphone VAD refs
@@ -878,18 +879,30 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           });
         }
 
-        // Мягкая пауза дыхания (180мс) при переходе от русской подсказки к слову на иврите,
-        // чтобы две фразы не «налипали» друг на друга вплотную
-        if (i > 0 && groupedSegments[i - 1].lang === 'ru' && seg.lang === 'he') {
-          await new Promise<void>((r) => setTimeout(r, 180));
-          if (playbackEpochRef.current !== epoch) {
-            if (objUrl && objUrl.startsWith('blob:')) {
-              try {
-                URL.revokeObjectURL(objUrl);
-              } catch {}
+        // Мягкая пауза дыхания (180мс) при переходе RU -> HE, и выразительная учебная пауза (350мс)
+        // перед отдельной фразой-заданием на перевод ("Скажи про женщину." -> пауза -> "Она хочет чай.")
+        if (i > 0) {
+          const prevSeg = groupedSegments[i - 1];
+          const isTaskPhrasePause =
+            prevSeg.lang === 'ru' &&
+            seg.lang === 'ru' &&
+            /(?:задание|скажи|переведи|повтори|про женщину|про мужчину|про себя|про них|вслух)\s*[.!?:—–-]*$/i.test(
+              prevSeg.text.trim()
+            ) &&
+            seg.text.trim().length <= 80;
+          const pauseMs =
+            prevSeg.lang === 'ru' && seg.lang === 'he' ? 180 : isTaskPhrasePause ? 350 : 0;
+          if (pauseMs > 0) {
+            await new Promise<void>((r) => setTimeout(r, pauseMs));
+            if (playbackEpochRef.current !== epoch) {
+              if (objUrl && objUrl.startsWith('blob:')) {
+                try {
+                  URL.revokeObjectURL(objUrl);
+                } catch {}
+              }
+              revokeUnusedFrom(i + 1);
+              return;
             }
-            revokeUnusedFrom(i + 1);
-            return;
           }
         }
 
@@ -941,9 +954,12 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       }
 
       if (phaseRef.current === 'speaking') {
+        // Пауза гашения эха динамика (380мс), чтобы хвост голоса учителя не запустил ложную запись (R-19)
+        echoGuardUntilRef.current = Date.now() + 380;
         preRollChunksRef.current = [];
         activeTurnChunksRef.current = [];
         consecutiveSpeechFramesRef.current = 0;
+        consecutiveBargeFramesRef.current = 0;
         silenceStartMsRef.current = null;
         setPhaseSync('listening');
       }
@@ -1242,17 +1258,17 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           preRollChunksRef.current.shift();
         }
 
-        // Адаптивный порог перебивания: комфортная разговорная громкость (с учётом echoCancellation/AGC телефона)
-        const bargeThresholdDb = Math.max(-31, Math.min(-23, ambientFloorDbRef.current + 14));
+        // Безопасный адаптивный порог перебивания: игнорирует эхо из динамика, но слышит нормальный голос (~255мс)
+        const bargeThresholdDb = Math.max(-27, Math.min(-21, ambientFloorDbRef.current + 16));
         if (bargeInEnabledRef.current && rmsDb > bargeThresholdDb) {
           consecutiveBargeFramesRef.current += 1;
-          if (consecutiveBargeFramesRef.current >= 4) {
-            // ~170мс живой речи ученика мгновенно прерывают объяснение учителя!
+          if (consecutiveBargeFramesRef.current >= 6) {
+            // ~255мс уверенной речи ученика мгновенно прерывают объяснение учителя!
             consecutiveBargeFramesRef.current = 0;
             stopTeacherAudio();
             activeTurnChunksRef.current = [...preRollChunksRef.current];
             preRollChunksRef.current = [];
-            voicedFramesInTurnRef.current = 4;
+            voicedFramesInTurnRef.current = 5;
             recordingStartMsRef.current = Date.now();
             silenceStartMsRef.current = null;
             setPhaseSync('recording');
@@ -1265,6 +1281,11 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
 
       // 2. Режим ожидания речи ученика ('listening')
       if (curPhase === 'listening') {
+        if (Date.now() < echoGuardUntilRef.current) {
+          preRollChunksRef.current = [];
+          consecutiveSpeechFramesRef.current = 0;
+          return;
+        }
         preRollChunksRef.current.push(copy);
         if (preRollChunksRef.current.length > maxPreRollFrames) {
           preRollChunksRef.current.shift();

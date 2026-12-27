@@ -619,7 +619,7 @@ export async function synthesizeEdgeNeuralMp3(params: {
   timeoutMs?: number;
   maxRetries?: number;
 }): Promise<{ buffer: Buffer; voiceUsed: string }> {
-  const { lang, timeoutMs = 8500, maxRetries = 2 } = params;
+  const { lang, timeoutMs = 4000, maxRetries = 1 } = params;
   const clean =
     lang === 'he' ? normalizeHebrewForEdgeNeural(params.text) : cleanRussianForEdgeNeural(params.text);
 

@@ -109,8 +109,12 @@ test('Free Unlimited Neural TTS & Fast Variant 1 Pipeline: AvriNeural Hebrew, He
   assert.match(modalSrc, /JSON\.stringify\(\{\s*batch:\s*chunk\s*\}\)/);
   assert.match(modalSrc, /HEBREW_LETTER_TO_RU/);
   assert.match(modalSrc, /activePlaybackCancelRef/);
-  assert.match(modalSrc, /bargeThresholdDb = Math\.max\(-31,\s*Math\.min\(-23/);
-  assert.match(modalSrc, /consecutiveBargeFramesRef\.current >= 4/);
+  assert.match(modalSrc, /echoGuardUntilRef/);
+  assert.match(modalSrc, /isTaskPhrasePause \? 350 : 0/);
+  assert.match(modalSrc, /bargeThresholdDb = Math\.max\(-27,\s*Math\.min\(-21/);
+  assert.match(modalSrc, /consecutiveBargeFramesRef\.current >= 6/);
+  assert.match(edgeSrc, /timeoutMs = 4000,\s*maxRetries = 1/);
+  assert.match(ttsRouteSrc, /timeoutMs:\s*3800,\s*maxRetries:\s*1/);
   assert.match(modalSrc, /'1\. Теория'/);
   assert.match(modalSrc, /'2\. Учить слова'/);
   assert.match(modalSrc, /act\.type === 'mark_card_srs'/);
