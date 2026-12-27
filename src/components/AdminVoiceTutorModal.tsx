@@ -452,6 +452,17 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         }
       };
 
+      if (seg.lang === 'he') {
+        const cleanHe = stripNikkud(seg.text).replace(/[.,!?:;«»"״׳()[\]{}—\-]/g, ' ').replace(/\s+/g, ' ').trim();
+        const studioUrl =
+          cleanHe && !cleanHe.includes(' ')
+            ? getStudioAudioForWord(seg.text)
+            : getCuratedSentenceAudio(seg.text, 'male');
+        if (studioUrl) {
+          return studioUrl;
+        }
+      }
+
       if (seg.lang === 'ru') {
         return (await fetchFromHetzner()) ?? (await fetchFromVercelEdge());
       }
@@ -515,6 +526,8 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         audioEl.onended = () => finish(true);
         audioEl.onerror = () => finish(false);
         audioEl.src = srcUrl;
+        (audioEl as any).preservesPitch = true;
+        (audioEl as any).webkitPreservesPitch = true;
         // R-17: строго соблюдаем скорость речи из профиля пользователя
         audioEl.playbackRate = Math.max(0.55, Math.min(1.4, rate));
 
@@ -546,15 +559,32 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       // Объединяем ТОЛЬКО соседние сегменты ОДНОГО языка (ru+ru или he+he), НИКОГДА не смешивая русский и иврит в одной строке TTS!
       // Смешивание кириллицы и иврита в одном SSML-блоке приводит к пропуску ивритской вставки мультиязычным синтезатором.
       // При этом оба языка читает ЕДИНЫЙ живой мужской голос BrianMultilingualNeural (соблюдение R-28 — 100% однородность тембра!).
-      const groupedSegments: SpeechSegment[] = [];
+      // Если внутри ru-сегмента встретились ивритские слова — НЕ вырезаем их и НЕ читаем по-русски,
+      // а автоматически разрезаем на чередующиеся сегменты ru -> he -> ru, чтобы каждое слово иврита произнёс израильский диктор!
+      const expandedSegments: SpeechSegment[] = [];
       for (const seg of segments) {
-        let txt = (seg.text || '').trim();
-        if (!txt) continue;
-        // Гарантируем чистоту алфавита сегмента: из ru-сегмента убираем случайные ивритские вкрапления, если агент их допустил
-        if (seg.lang === 'ru' && /[\u0590-\u05FF]/.test(txt)) {
-          txt = txt.replace(/[\u0590-\u05FF\u0591-\u05C7]+/g, '').replace(/\s+/g, ' ').trim();
-          if (!txt) continue;
+        const raw = (seg.text || '').trim();
+        if (!raw) continue;
+        if (seg.lang === 'ru' && !seg.audioBase64 && /[\u0590-\u05FF]/.test(raw)) {
+          const parts = raw.split(/([\u0590-\u05FF\u0591-\u05C7]+(?:\s+[\u0590-\u05FF\u0591-\u05C7]+)*)/g);
+          for (const part of parts) {
+            const pTrim = part.replace(/^[\s«»"״׳—–-]+|[\s«»"״׳—–-]+$/g, '').trim();
+            if (!pTrim) continue;
+            if (/[\u0590-\u05FF]/.test(pTrim)) {
+              expandedSegments.push({ lang: 'he', text: pTrim });
+            } else if (/[а-яА-ЯёЁ0-9]/.test(pTrim)) {
+              expandedSegments.push({ lang: 'ru', text: pTrim });
+            }
+          }
+        } else {
+          expandedSegments.push({ ...seg, text: raw });
         }
+      }
+
+      const groupedSegments: SpeechSegment[] = [];
+      for (const seg of expandedSegments) {
+        const txt = (seg.text || '').trim();
+        if (!txt) continue;
         if (seg.audioBase64 || groupedSegments.length === 0) {
           groupedSegments.push({ ...seg, text: txt });
         } else {
@@ -610,9 +640,10 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
 
         let playedOk = false;
 
-        // 1. Единый живой мужской нейро-голос BrianMultilingualNeural (♂) — соблюдаем R-28 на весь урок
+        // 1. Нейро-голос или студийная запись Pealim (не делаем URL.revokeObjectURL для статических путей /audio/...)
         if (objUrl && playbackEpochRef.current === epoch) {
-          playedOk = await playUrlOnPersistentAudio(objUrl, userRate, epoch, true);
+          const isBlobUrl = objUrl.startsWith('blob:');
+          playedOk = await playUrlOnPersistentAudio(objUrl, userRate, epoch, isBlobUrl);
         }
 
         // 2. Аварийный фолбэк ТОЛЬКО если все серверные ключи Gemini TTS недоступны (с соблюдением R-17 и R-24)

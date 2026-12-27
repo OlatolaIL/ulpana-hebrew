@@ -123,7 +123,10 @@ test('Free Unlimited Neural TTS & Fast Variant 1 Pipeline: AvriNeural Hebrew, He
   assert.match(trainerSrc, /preloadAdminRussianSpeech/);
   assert.match(speechSrc, /export function preloadAdminRussianSpeech/);
 
-  // 5. speakRussian calls window.speechSynthesis.speak(utterance) synchronously (no setTimeout(..., 15) breaking mobile User Activation)
+  // 5. speakRussian calls window.speechSynthesis.speak(utterance) synchronously at 10% slower comfortable pace (0.86),
+  //    and AdminVoiceTutorModal splits mixed ru+he segments into dedicated he segments instead of stripping Hebrew
+  assert.match(modalSrc, /expandedSegments\.push\(\{\s*lang:\s*'he',\s*text:\s*pTrim\s*\}\)/);
+  assert.match(speechSrc, /utterance\.rate = options\.rate \?\? 0\.86/);
   const speakRuIdx = speechSrc.indexOf('export function speakRussian');
   assert.ok(speakRuIdx !== -1, 'speakRussian must exist');
   const speakRuBody = speechSrc.slice(speakRuIdx, speakRuIdx + 5500);

@@ -617,7 +617,7 @@ export async function synthesizeEdgeNeuralMp3(params: {
     return { buffer: Buffer.alloc(0), voiceUsed: 'empty' };
   }
 
-  const prosodyRate = lang === 'ru' ? '+5%' : '+0%';
+  const prosodyRate = lang === 'ru' ? '-6%' : '+0%';
   const voiceCandidates =
     lang === 'he'
       ? [PRIMARY_HE_TUTOR_VOICE, PRIMARY_HE_TUTOR_VOICE, UNIFIED_TUTOR_VOICE]

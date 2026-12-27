@@ -1275,7 +1275,7 @@ export function speakRussian(
     const runBrowserRussianTts = () => {
       // Если speechSynthesis не поддерживается в браузере — запускаем fallback audio на русском
       if (!('speechSynthesis' in window)) {
-        playFallbackAudio(clean, options.rate ?? 0.95, 'ru').then(() => resolve());
+        playFallbackAudio(clean, options.rate ?? 0.86, 'ru').then(() => resolve());
         return;
       }
 
@@ -1302,7 +1302,7 @@ export function speakRussian(
         const utterance = new SpeechSynthesisUtterance(clean);
         activeUtterance = utterance;
         utterance.lang = 'ru-RU';
-        utterance.rate = options.rate ?? 0.95;
+        utterance.rate = options.rate ?? 0.86;
 
         const voices = window.speechSynthesis.getVoices();
         const ruVoice = voices.find(
@@ -1415,6 +1415,8 @@ export function speakRussian(
         audio.onended = () => finishNeural(false);
         audio.onerror = () => finishNeural(true);
         audio.src = objUrl;
+        (audio as any).preservesPitch = true;
+        (audio as any).webkitPreservesPitch = true;
         audio.playbackRate = Math.max(0.7, Math.min(1.35, options.rate ?? 1.0));
         const p = audio.play();
         if (p !== undefined) {
