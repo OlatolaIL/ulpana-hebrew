@@ -105,8 +105,9 @@ test('Free Unlimited Neural TTS & Fast Variant 1 Pipeline: AvriNeural Hebrew, He
   assert.match(modalSrc, /silenceStartMsRef\.current >= 800/);
   assert.match(modalSrc, /firstSegmentTts:\s*true/);
   assert.match(modalSrc, /secondaryAudioRef/);
-  assert.match(modalSrc, /JSON\.stringify\(\{\s*batch:\s*heBatch\s*\}\)/);
-  assert.match(modalSrc, /JSON\.stringify\(\{\s*batch:\s*ruBatch\s*\}\)/);
+  assert.match(modalSrc, /makeProgressiveChunks/);
+  assert.match(modalSrc, /JSON\.stringify\(\{\s*batch:\s*chunk\s*\}\)/);
+  assert.match(modalSrc, /HEBREW_LETTER_TO_RU/);
   assert.match(modalSrc, /'1\. Теория'/);
   assert.match(modalSrc, /'2\. Учить слова'/);
   assert.match(modalSrc, /act\.type === 'mark_card_srs'/);

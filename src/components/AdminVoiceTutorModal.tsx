@@ -615,8 +615,51 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           : getCuratedSentenceAudio(s.text, 'male');
       };
 
-      const groupedSegments: SpeechSegment[] = [];
+      const HEBREW_LETTER_TO_RU: Record<string, string> = {
+        'א': 'алеф', 'אלף': 'алеф',
+        'ב': 'бет', 'בית': 'бет',
+        'ג': 'гимель', 'גימל': 'гимель',
+        'ד': 'далет', 'דלת': 'далет',
+        'ה': 'хей', 'הא': 'хей', 'הי': 'хей',
+        'ו': 'вав', 'וו': 'вав', 'ואו': 'вав',
+        'ז': 'заин', 'זין': 'заин',
+        'ח': 'хет', 'חית': 'хет',
+        'ט': 'тет', 'טית': 'тет',
+        'י': 'йод', 'יוד': 'йод',
+        'כ': 'каф', 'ך': 'каф', 'כף': 'каф',
+        'ל': 'ламед', 'למד': 'ламед',
+        'מ': 'мем', 'ם': 'мем', 'מם': 'мем',
+        'נ': 'нун', 'ן': 'нун', 'נון': 'нун',
+        'ס': 'самех', 'סמך': 'самех',
+        'ע': 'аин', 'עין': 'аин',
+        'פ': 'пей', 'ף': 'пей', 'פא': 'пей', 'פי': 'пей',
+        'צ': 'цади', 'ץ': 'цади', 'צדי': 'цади',
+        'ק': 'куф', 'קוף': 'куф',
+        'ר': 'реш', 'ריש': 'реш',
+        'ש': 'шин', 'שין': 'шин',
+        'ת': 'тав', 'תו': 'тав', 'תיו': 'тав',
+      };
+      const LETTER_CUE_RE = /(?:букв[аеуыой]|согласн(?:ая|ой|ую)|корнев(?:ая|ой|ую)|ламед[- ])\s*[:—–-]*$/i;
+
+      const normalizedInput: SpeechSegment[] = [];
       for (const seg of expandedSegments) {
+        const txt = (seg.text || '').trim();
+        if (!txt) continue;
+        if (seg.lang === 'he' && !seg.audioBase64 && normalizedInput.length > 0) {
+          const prev = normalizedInput[normalizedInput.length - 1];
+          const plainTok = stripNikkud(txt).replace(/[.,!?:;«»"״׳()[\]{}—–\-]/g, '').trim();
+          const ruLetter = HEBREW_LETTER_TO_RU[plainTok];
+          if (ruLetter && prev.lang === 'ru' && !prev.audioBase64 && LETTER_CUE_RE.test(prev.text.trim())) {
+            const punct = /[.!?]$/.test(txt) ? txt.slice(-1) : '';
+            prev.text = `${prev.text.replace(/[:—–\-\s]+$/, '')} ${ruLetter}${punct}`.trim();
+            continue;
+          }
+        }
+        normalizedInput.push({ ...seg, text: txt });
+      }
+
+      const groupedSegments: SpeechSegment[] = [];
+      for (const seg of normalizedInput) {
         const txt = (seg.text || '').trim();
         if (!txt) continue;
         const segWithTxt: SpeechSegment = { ...seg, text: txt };
@@ -683,58 +726,92 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         }
       });
 
+      // Прогрессивный конвейер (НИКАКИХ блокирующих пакетов на 7–11 сегментов!):
+      // первый сегмент уходит одиночкой (~0.4с до готовности!), дальше короткими парами по 2,
+      // чтобы пока звучат первые реплики, остальные уже были в памяти без единой длинной паузы!
+      const makeProgressiveChunks = <T,>(items: T[]): T[][] => {
+        if (items.length <= 1) return items.length ? [items] : [];
+        const chunks: T[][] = [[items[0]]];
+        for (let k = 1; k < items.length; k += 2) {
+          chunks.push(items.slice(k, k + 2));
+        }
+        return chunks;
+      };
+
       if (heBatch.length > 0) {
         void (async () => {
-          const unresolved = new Set(heBatch.map((b) => b.id));
-          try {
-            const res = await fetch('/api/admin/tutor/tts', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ batch: heBatch }),
-            });
-            if (res.ok) {
-              const data = await res.json();
-              for (const item of data?.items || []) {
-                const idx = Number(item?.id);
-                if (item?.ok && item.audioBase64 && unresolved.has(idx)) {
-                  unresolved.delete(idx);
-                  resolvers[idx](b64ToBlobUrl(item.audioBase64, item.audioMime || 'audio/mpeg'));
+          const chunks = makeProgressiveChunks(heBatch);
+          for (const chunk of chunks) {
+            if (playbackEpochRef.current !== epoch) {
+              for (const b of chunk) resolvers[b.id](null);
+              continue;
+            }
+            const unresolved = new Set(chunk.map((b) => b.id));
+            try {
+              const res = await fetch('/api/admin/tutor/tts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ batch: chunk }),
+              });
+              if (res.ok) {
+                const data = await res.json();
+                for (const item of data?.items || []) {
+                  const idx = Number(item?.id);
+                  if (item?.ok && item.audioBase64 && unresolved.has(idx)) {
+                    unresolved.delete(idx);
+                    resolvers[idx](b64ToBlobUrl(item.audioBase64, item.audioMime || 'audio/mpeg'));
+                  }
                 }
               }
+            } catch {}
+            for (const idx of unresolved) {
+              if (playbackEpochRef.current !== epoch) {
+                resolvers[idx](null);
+              } else {
+                resolvers[idx](await fetchSegmentAudioObjectUrl(groupedSegments[idx]));
+              }
             }
-          } catch {}
-          for (const idx of unresolved) {
-            resolvers[idx](await fetchSegmentAudioObjectUrl(groupedSegments[idx]));
           }
         })();
       }
 
       if (ruBatch.length > 0) {
         void (async () => {
-          const unresolved = new Set(ruBatch.map((b) => b.id));
-          try {
-            const creds = await ensureBridgeCredentials();
-            const hRes = await fetch(`${creds.bridgeUrl}/tts`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${creds.token}`,
-              },
-              body: JSON.stringify({ batch: ruBatch }),
-            });
-            if (hRes.ok) {
-              const hData = await hRes.json();
-              for (const item of hData?.items || []) {
-                const idx = Number(item?.id);
-                if (item?.ok && item.audioBase64 && unresolved.has(idx)) {
-                  unresolved.delete(idx);
-                  resolvers[idx](b64ToBlobUrl(item.audioBase64, item.audioMime || 'audio/wav'));
+          const chunks = makeProgressiveChunks(ruBatch);
+          for (const chunk of chunks) {
+            if (playbackEpochRef.current !== epoch) {
+              for (const b of chunk) resolvers[b.id](null);
+              continue;
+            }
+            const unresolved = new Set(chunk.map((b) => b.id));
+            try {
+              const creds = await ensureBridgeCredentials();
+              const hRes = await fetch(`${creds.bridgeUrl}/tts`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${creds.token}`,
+                },
+                body: JSON.stringify({ batch: chunk }),
+              });
+              if (hRes.ok) {
+                const hData = await hRes.json();
+                for (const item of hData?.items || []) {
+                  const idx = Number(item?.id);
+                  if (item?.ok && item.audioBase64 && unresolved.has(idx)) {
+                    unresolved.delete(idx);
+                    resolvers[idx](b64ToBlobUrl(item.audioBase64, item.audioMime || 'audio/wav'));
+                  }
                 }
               }
+            } catch {}
+            for (const idx of unresolved) {
+              if (playbackEpochRef.current !== epoch) {
+                resolvers[idx](null);
+              } else {
+                resolvers[idx](await fetchSegmentAudioObjectUrl(groupedSegments[idx]));
+              }
             }
-          } catch {}
-          for (const idx of unresolved) {
-            resolvers[idx](await fetchSegmentAudioObjectUrl(groupedSegments[idx]));
           }
         })();
       }
