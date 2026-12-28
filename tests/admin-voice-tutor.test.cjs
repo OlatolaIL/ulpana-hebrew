@@ -102,7 +102,9 @@ test('Free Unlimited Neural TTS & Fast Variant 1 Pipeline: AvriNeural Hebrew, He
   assert.doesNotMatch(ttsRouteSrc, /gemini-2\.5-flash-preview-tts/);
 
   // 3. Fast Variant 1 pipeline + 5-Stage Pedagogy, Batch RU/HE Prefetch, Dual Audio Flip-Flop & Flashcards integration:
-  assert.match(modalSrc, /silenceStartMsRef\.current >= 800/);
+  assert.match(modalSrc, /silenceStartMsRef\.current >= 1350/);
+  assert.match(modalSrc, /0\.90 \* ctx\.sampleRate/);
+  assert.match(modalSrc, /speechStartThreshold = Math\.max\(-44,\s*Math\.min\(-34/);
   assert.match(modalSrc, /firstSegmentTts:\s*true/);
   assert.match(modalSrc, /secondaryAudioRef/);
   assert.match(modalSrc, /makeProgressiveChunks/);

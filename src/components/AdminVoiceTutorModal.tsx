@@ -954,8 +954,8 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       }
 
       if (phaseRef.current === 'speaking') {
-        // Пауза гашения эха динамика (380мс), чтобы хвост голоса учителя не запустил ложную запись (R-19)
-        echoGuardUntilRef.current = Date.now() + 380;
+        // Короткая пауза гашения хвоста эха динамика (220мс), чтобы не съедать быстрый ответ ученика (R-19)
+        echoGuardUntilRef.current = Date.now() + 220;
         preRollChunksRef.current = [];
         activeTurnChunksRef.current = [];
         consecutiveSpeechFramesRef.current = 0;
@@ -1185,8 +1185,8 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
     consecutiveSpeechFramesRef.current = 0;
 
     const encoded = encodePcmChunksToWav(chunks, ctx.sampleRate, 16000);
-    // Audio Energy Gate: отсекаем короткие случайные щелчки и вздохи (< 380мс или тише -36 dBFS)
-    if (encoded.durationMs < 380 || encoded.peakDb < -36 || voicedFrames < 4) {
+    // Audio Energy Gate: отсекаем только совсем короткие щелчки и тишину (< 320мс или тише -42 dBFS)
+    if (encoded.durationMs < 320 || encoded.peakDb < -42 || voicedFrames < 3) {
       setPhaseSync('listening');
       return;
     }
@@ -1234,7 +1234,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
     processor.connect(muteGain);
     muteGain.connect(ctx.destination);
 
-    const maxPreRollFrames = Math.max(8, Math.round((0.42 * ctx.sampleRate) / 2048)); // ~420 мс pre-roll
+    const maxPreRollFrames = Math.max(16, Math.round((0.90 * ctx.sampleRate) / 2048)); // ~900 мс pre-roll — не режем начало фразы!
 
     processor.onaudioprocess = (ev: AudioProcessingEvent) => {
       const curPhase = phaseRef.current;
@@ -1291,11 +1291,12 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           preRollChunksRef.current.shift();
         }
 
-        const speechStartThreshold = Math.max(-38, Math.min(-25, ambientFloorDbRef.current + 10));
+        // Мягкий порог начала речи: ловит даже тихие первые слоги ("а-ни ро-цэ...") на расстоянии вытянутой руки
+        const speechStartThreshold = Math.max(-44, Math.min(-34, ambientFloorDbRef.current + 8));
         if (rmsDb >= speechStartThreshold) {
           consecutiveSpeechFramesRef.current += 1;
-          if (consecutiveSpeechFramesRef.current >= 3) {
-            // Началась речь ученика! Подклеиваем 420 мс pre-roll, чтобы не съесть первый слог
+          if (consecutiveSpeechFramesRef.current >= 2) {
+            // Началась речь ученика! Подклеиваем 900 мс pre-roll, чтобы гарантированно захватить всю фразу с первого звука
             activeTurnChunksRef.current = [...preRollChunksRef.current];
             preRollChunksRef.current = [];
             voicedFramesInTurnRef.current = consecutiveSpeechFramesRef.current;
@@ -1306,8 +1307,9 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           }
         } else {
           consecutiveSpeechFramesRef.current = 0;
-          // Плавная адаптация шумового порога комнаты
-          ambientFloorDbRef.current = ambientFloorDbRef.current * 0.96 + Math.max(-58, rmsDb) * 0.04;
+          // Плавная адаптация шумового порога комнаты (зажата в [-60..-45], чтобы шум не глушил микрофон!)
+          const nextFloor = ambientFloorDbRef.current * 0.96 + Math.max(-60, rmsDb) * 0.04;
+          ambientFloorDbRef.current = Math.max(-60, Math.min(-45, nextFloor));
         }
         return;
       }
@@ -1316,7 +1318,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       if (curPhase === 'recording') {
         activeTurnChunksRef.current.push(copy);
         const now = Date.now();
-        const speechKeepThreshold = Math.max(-41, Math.min(-28, ambientFloorDbRef.current + 7));
+        const speechKeepThreshold = Math.max(-47, Math.min(-37, ambientFloorDbRef.current + 5));
 
         if (rmsDb >= speechKeepThreshold) {
           voicedFramesInTurnRef.current += 1;
@@ -1324,8 +1326,8 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
         } else {
           if (silenceStartMsRef.current === null) {
             silenceStartMsRef.current = now;
-          } else if (now - silenceStartMsRef.current >= 800) {
-            // 0.80 секунды естественной паузы — быстро отправляем реплику без нажатия кнопок!
+          } else if (now - silenceStartMsRef.current >= 1350) {
+            // 1.35 секунды паузы — не обрываем ученика посреди фразы на иврите, пока он вспоминает слово!
             finalizeCurrentRecordingNow();
             return;
           }
@@ -1468,7 +1470,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       : phase === 'listening'
       ? 'Слушаю вас — просто говорите вслух...'
       : phase === 'recording'
-      ? 'Слышу вас... (пауза 0.8с отправит ответ)'
+      ? 'Слышу вас... (пауза 1.35с отправит ответ)'
       : phase === 'thinking'
       ? 'Аври обдумывает ваш ответ...'
       : phase === 'paused'
