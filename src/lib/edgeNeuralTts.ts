@@ -44,6 +44,8 @@ const MASK32 = BigInt(0xffffffff);
 
 export const PRIMARY_HE_TUTOR_VOICE =
   'Microsoft Server Speech Text to Speech Voice (he-IL, AvriNeural)';
+export const PRIMARY_RU_TUTOR_VOICE =
+  'Microsoft Server Speech Text to Speech Voice (ru-RU, DmitryNeural)';
 export const UNIFIED_TUTOR_VOICE =
   'Microsoft Server Speech Text to Speech Voice (en-US, BrianMultilingualNeural)';
 const FALLBACK_RU_VOICE =
@@ -367,250 +369,179 @@ export function cleanRussianForEdgeNeural(text: string): string {
     .trim();
 }
 
-interface ActiveTurnListener {
-  reqId: string;
-  chunks: Buffer[];
-  resolve: (buf: Buffer) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+function escapeSsml(text: string): string {
+  return text
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
-class WarmEdgeTtsChannel {
-  private ws: WsLike | null = null;
-  private openPromise: Promise<WsLike> | null = null;
-  private activeTurn: ActiveTurnListener | null = null;
-  private idleTimer: ReturnType<typeof setTimeout> | null = null;
-  private queue: Promise<unknown> = Promise.resolve();
+/**
+ * Официальный бесплатный REST-клиент Azure AI Speech Free Tier (F0: 500 000 симв./мес, $0 hard cap).
+ * Возвращает null, если AZURE_SPEECH_KEY / AZURE_SPEECH_REGION не заданы в env (R-16).
+ */
+export async function synthesizeAzureSpeechMp3(params: {
+  text: string;
+  lang: 'ru' | 'he';
+  timeoutMs?: number;
+}): Promise<{ buffer: Buffer; voiceUsed: string } | null> {
+  const apiKey = process.env.AZURE_SPEECH_KEY?.trim();
+  const region = process.env.AZURE_SPEECH_REGION?.trim() || 'westeurope';
+  if (!apiKey) return null;
 
-  private resetSocket(): void {
-    if (this.idleTimer) {
-      clearTimeout(this.idleTimer);
-      this.idleTimer = null;
-    }
-    const prev = this.ws;
-    this.ws = null;
-    this.openPromise = null;
-    if (prev) {
-      try {
-        prev.removeAllListeners();
-        prev.close();
-      } catch {}
-    }
-  }
+  const { lang, timeoutMs = 4500 } = params;
+  const clean =
+    lang === 'he' ? normalizeHebrewForEdgeNeural(params.text) : cleanRussianForEdgeNeural(params.text);
+  if (!clean) return { buffer: Buffer.alloc(0), voiceUsed: 'empty' };
 
-  private bumpIdleTimer(): void {
-    if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => {
-      if (!this.activeTurn) {
-        this.resetSocket();
-      }
-    }, 22000);
-    if (typeof (this.idleTimer as any)?.unref === 'function') {
-      (this.idleTimer as any).unref();
-    }
-  }
+  const voiceShort = lang === 'he' ? 'he-IL-AvriNeural' : 'ru-RU-DmitryNeural';
+  const xmlLang = lang === 'he' ? 'he-IL' : 'ru-RU';
+  const rate = lang === 'he' ? '-10%' : '-5%';
+  const ssml =
+    `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${xmlLang}'>` +
+    `<voice name='${voiceShort}'><prosody rate='${rate}'>${escapeSsml(clean)}</prosody></voice></speak>`;
 
-  private ensureSocket(connectTimeoutMs: number): Promise<WsLike> {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      return Promise.resolve(this.ws);
-    }
-    if (this.openPromise) return this.openPromise;
-
-    this.openPromise = new Promise<WsLike>((resolve, reject) => {
-      const connId = crypto.randomUUID().replace(/-/g, '');
-      const secGec = generateSecMsGecV2();
-      const muid = crypto.randomBytes(16).toString('hex').toUpperCase();
-      const url =
-        `wss://${BASE_URL}/edge/v1` +
-        `?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}` +
-        `&Sec-MS-GEC=${secGec}` +
-        `&Sec-MS-GEC-Version=${SEC_MS_GEC_VERSION}` +
-        `&ConnectionId=${connId}`;
-
-      const sock = new WebSocket(url, {
-        family: 4,
-        handshakeTimeout: connectTimeoutMs,
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(
+      `https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`,
+      {
+        method: 'POST',
         headers: {
-          Pragma: 'no-cache',
-          'Cache-Control': 'no-cache',
-          Origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
-          'User-Agent': `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROMIUM_MAJOR}.0.0.0 Safari/537.36 Edg/${CHROMIUM_MAJOR}.0.0.0`,
-          'Accept-Encoding': 'gzip, deflate, br, zstd',
-          'Accept-Language': 'en-US,en;q=0.9',
-          Cookie: `muid=${muid};`,
+          'Ocp-Apim-Subscription-Key': apiKey,
+          'Content-Type': 'application/ssml+xml',
+          'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3',
+          'User-Agent': 'ulpana-alef-tutor',
         },
-      });
+        body: ssml,
+        signal: controller.signal,
+      }
+    );
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length <= 200) return null;
+    return { buffer: buf, voiceUsed: `azure:${voiceShort}` };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
-      let opened = false;
-      const openTimer = setTimeout(() => {
-        if (!opened) {
-          this.openPromise = null;
-          try {
-            sock.close();
-          } catch {}
-          reject(new Error('Edge Neural WebSocket connect timeout'));
-        }
-      }, connectTimeoutMs);
+/**
+ * Одноразовый свежий IPv4 WebSocket-запрос к Edge Neural TTS (1 SSML -> turn.end -> close).
+ * Полностью исключает зависание и последовательную блокировку старого WarmEdgeTtsChannel!
+ */
+function runFreshEdgeWsOnce(
+  cleanText: string,
+  fullVoiceName: string,
+  xmlLang: 'ru-RU' | 'he-IL',
+  prosodyRate: string,
+  timeoutMs: number
+): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => {
+    const connId = crypto.randomUUID().replace(/-/g, '');
+    const secGec = generateSecMsGecV2();
+    const muid = crypto.randomBytes(16).toString('hex').toUpperCase();
+    const url =
+      `wss://${BASE_URL}/edge/v1` +
+      `?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}` +
+      `&Sec-MS-GEC=${secGec}` +
+      `&Sec-MS-GEC-Version=${SEC_MS_GEC_VERSION}` +
+      `&ConnectionId=${connId}`;
 
-      sock.on('open', () => {
-        opened = true;
-        clearTimeout(openTimer);
-        const ts = edgeDateToString();
-        const cfg =
-          `X-Timestamp:${ts}\r\n` +
-          'Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n' +
-          '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"true","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n';
-        sock.send(cfg);
-        this.ws = sock;
-        this.openPromise = null;
-        this.bumpIdleTimer();
-        resolve(sock);
-      });
-
-      sock.on('message', (data, isBinary) => {
-        const turn = this.activeTurn;
-        if (!turn) return;
-
-        if (isBinary) {
-          const buf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
-          if (buf.length > 2) {
-            const headerLen = buf.readUInt16BE(0);
-            const header = buf.subarray(2, 2 + headerLen).toString('utf8');
-            if (header.includes('Path:audio')) {
-              const payload = buf.subarray(2 + headerLen);
-              if (payload.length > 0) turn.chunks.push(payload);
-            }
-          }
-        } else {
-          const txt = data.toString('utf8');
-          if (txt.includes('Path:turn.end')) {
-            this.activeTurn = null;
-            clearTimeout(turn.timer);
-            this.bumpIdleTimer();
-            turn.resolve(Buffer.concat(turn.chunks));
-          }
-        }
-      });
-
-      sock.on('error', (err) => {
-        clearTimeout(openTimer);
-        const turn = this.activeTurn;
-        this.activeTurn = null;
-        this.resetSocket();
-        if (!opened) {
-          reject(err instanceof Error ? err : new Error(String(err)));
-        } else if (turn) {
-          clearTimeout(turn.timer);
-          turn.reject(err instanceof Error ? err : new Error(String(err)));
-        }
-      });
-
-      sock.on('close', () => {
-        clearTimeout(openTimer);
-        const turn = this.activeTurn;
-        this.activeTurn = null;
-        this.resetSocket();
-        if (!opened) {
-          reject(new Error('Edge Neural WebSocket closed during handshake'));
-        } else if (turn) {
-          clearTimeout(turn.timer);
-          if (turn.chunks.length > 0) {
-            turn.resolve(Buffer.concat(turn.chunks));
-          } else {
-            turn.reject(new Error('Edge Neural WebSocket closed before audio'));
-          }
-        }
-      });
+    const sock = new WebSocket(url, {
+      family: 4,
+      handshakeTimeout: Math.min(3500, timeoutMs),
+      headers: {
+        Pragma: 'no-cache',
+        'Cache-Control': 'no-cache',
+        Origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
+        'User-Agent': `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROMIUM_MAJOR}.0.0.0 Safari/537.36 Edg/${CHROMIUM_MAJOR}.0.0.0`,
+        'Accept-Encoding': 'gzip, deflate, br, zstd',
+        'Accept-Language': 'en-US,en;q=0.9',
+        Cookie: `muid=${muid};`,
+      },
     });
 
-    return this.openPromise;
-  }
-
-  private runTurn(
-    cleanText: string,
-    fullVoiceName: string,
-    prosodyRate: string,
-    timeoutMs: number
-  ): Promise<Buffer> {
-    return new Promise<Buffer>(async (resolve, reject) => {
-      let sock: WsLike;
+    const chunks: Buffer[] = [];
+    let settled = false;
+    const finish = (err: Error | null, buf?: Buffer) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       try {
-        sock = await this.ensureSocket(Math.min(5000, timeoutMs));
-      } catch (err) {
-        reject(err instanceof Error ? err : new Error(String(err)));
-        return;
-      }
+        sock.removeAllListeners();
+        sock.close();
+      } catch {}
+      if (err) reject(err);
+      else resolve(buf || Buffer.alloc(0));
+    };
+
+    const timer = setTimeout(() => {
+      finish(new Error('Edge Neural fresh-WS timeout'));
+    }, timeoutMs);
+
+    sock.on('open', () => {
+      const ts = edgeDateToString();
+      const cfg =
+        `X-Timestamp:${ts}\r\n` +
+        'Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n' +
+        '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n';
+      sock.send(cfg);
 
       const reqId = crypto.randomUUID().replace(/-/g, '');
-      const timer = setTimeout(() => {
-        if (this.activeTurn?.reqId === reqId) {
-          this.activeTurn = null;
-          this.resetSocket();
-          reject(new Error('Edge Neural turn timeout'));
-        }
-      }, timeoutMs);
-
-      this.activeTurn = {
-        reqId,
-        chunks: [],
-        resolve,
-        reject,
-        timer,
-      };
-
-      const escaped = cleanText
-        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ' ')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-
-      const ts = edgeDateToString();
       const ssml =
         `X-RequestId:${reqId}\r\n` +
         'Content-Type:application/ssml+xml\r\n' +
         `X-Timestamp:${ts}Z\r\n` +
         'Path:ssml\r\n\r\n' +
-        `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>` +
-        `<voice name='${fullVoiceName}'><prosody pitch='+0Hz' rate='${prosodyRate}' volume='+0%'>${escaped}</prosody></voice></speak>`;
-
+        `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${xmlLang}'>` +
+        `<voice name='${fullVoiceName}'><prosody pitch='+0Hz' rate='${prosodyRate}' volume='+0%'>${escapeSsml(cleanText)}</prosody></voice></speak>`;
       try {
         sock.send(ssml);
       } catch (err) {
-        if (this.activeTurn?.reqId === reqId) {
-          clearTimeout(timer);
-          this.activeTurn = null;
-        }
-        this.resetSocket();
-        reject(err instanceof Error ? err : new Error(String(err)));
+        finish(err instanceof Error ? err : new Error(String(err)));
       }
     });
-  }
 
-  public prewarm(connectTimeoutMs: number = 4500): Promise<boolean> {
-    return this.ensureSocket(connectTimeoutMs)
-      .then(() => true)
-      .catch(() => false);
-  }
+    sock.on('message', (data, isBinary) => {
+      if (isBinary) {
+        const buf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
+        if (buf.length > 2) {
+          const headerLen = buf.readUInt16BE(0);
+          const header = buf.subarray(2, 2 + headerLen).toString('utf8');
+          if (header.includes('Path:audio')) {
+            const payload = buf.subarray(2 + headerLen);
+            if (payload.length > 0) chunks.push(payload);
+          }
+        }
+      } else {
+        const txt = data.toString('utf8');
+        if (txt.includes('Path:turn.end')) {
+          finish(null, Buffer.concat(chunks));
+        }
+      }
+    });
 
-  public enqueue(
-    cleanText: string,
-    fullVoiceName: string,
-    prosodyRate: string,
-    timeoutMs: number
-  ): Promise<Buffer> {
-    const next = this.queue.then(
-      () => this.runTurn(cleanText, fullVoiceName, prosodyRate, timeoutMs),
-      () => this.runTurn(cleanText, fullVoiceName, prosodyRate, timeoutMs)
-    );
-    this.queue = next.catch(() => undefined);
-    return next;
-  }
+    sock.on('error', (err) => {
+      finish(err instanceof Error ? err : new Error(String(err)));
+    });
+
+    sock.on('close', () => {
+      if (!settled) {
+        if (chunks.length > 0) finish(null, Buffer.concat(chunks));
+        else finish(new Error('Edge Neural fresh-WS closed before audio'));
+      }
+    });
+  });
 }
 
-const warmChannel = new WarmEdgeTtsChannel();
-
 export async function prewarmEdgeNeuralChannel(): Promise<boolean> {
-  return warmChannel.prewarm(4500);
+  // Одноразовые свежие сокеты не требуют глобального прогрева
+  return true;
 }
 
 export async function synthesizeEdgeNeuralMp3(params: {
@@ -627,33 +558,43 @@ export async function synthesizeEdgeNeuralMp3(params: {
     return { buffer: Buffer.alloc(0), voiceUsed: 'empty' };
   }
 
-  // Размеренный учебный темп: -12% для иврита (чтобы чётко слышались окончания -ֶה / -ָה / -ִים / -וֹת)
-  const prosodyRate = lang === 'ru' ? '-10%' : '-12%';
+  // Tier-1: официальный Azure AI Speech Free Tier (F0), если ключ задан в env (R-16)
+  const azureRes = await synthesizeAzureSpeechMp3({ text: params.text, lang, timeoutMs });
+  if (azureRes && azureRes.buffer.length > 200) {
+    return azureRes;
+  }
+
+  // Tier-2: параллельно-безопасный свежий одноразовый IPv4 WebSocket Edge Neural
+  const xmlLang: 'ru-RU' | 'he-IL' = lang === 'he' ? 'he-IL' : 'ru-RU';
+  const prosodyRate = lang === 'ru' ? '-6%' : '-12%';
+  // ВАЖНО: BrianMultilingualNeural НЕ поддерживает нативный иврит — для he строго только he-IL-AvriNeural!
   const voiceCandidates =
     lang === 'he'
-      ? [PRIMARY_HE_TUTOR_VOICE, PRIMARY_HE_TUTOR_VOICE, UNIFIED_TUTOR_VOICE]
-      : [UNIFIED_TUTOR_VOICE, UNIFIED_TUTOR_VOICE, FALLBACK_RU_VOICE];
+      ? [PRIMARY_HE_TUTOR_VOICE, PRIMARY_HE_TUTOR_VOICE]
+      : [PRIMARY_RU_TUTOR_VOICE, FALLBACK_RU_VOICE];
 
   let lastErr: unknown = null;
   const attempts = Math.min(maxRetries + 1, voiceCandidates.length);
   for (let attempt = 0; attempt < attempts; attempt++) {
     const voice = voiceCandidates[attempt];
     try {
-      const buf = await warmChannel.enqueue(clean, voice, prosodyRate, timeoutMs);
+      const buf = await runFreshEdgeWsOnce(clean, voice, xmlLang, prosodyRate, timeoutMs);
       if (buf.length > 200) {
         const shortVoice = voice.includes('AvriNeural')
           ? 'AvriNeural'
-          : voice.includes('Brian')
-            ? 'BrianMultilingualNeural'
-            : voice;
+          : voice.includes('DmitryNeural')
+            ? 'DmitryNeural'
+            : voice.includes('Andrew')
+              ? 'AndrewMultilingualNeural'
+              : voice;
         return { buffer: buf, voiceUsed: shortVoice };
       }
     } catch (err) {
       lastErr = err;
       if (attempt + 1 < attempts) {
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 150));
       }
     }
   }
-  throw lastErr instanceof Error ? lastErr : new Error('Edge Neural synthesis failed');
+  throw lastErr instanceof Error ? lastErr : new Error('Neural TTS synthesis failed');
 }

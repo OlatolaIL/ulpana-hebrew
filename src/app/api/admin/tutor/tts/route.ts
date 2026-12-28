@@ -11,7 +11,7 @@ const MP3_CACHE = new Map<string, { buf: Buffer; voice: string }>();
 const MAX_MP3_CACHE = 200;
 
 async function getOrSynthMp3(rawText: string, lang: 'he' | 'ru'): Promise<{ buf: Buffer; voice: string; cached: boolean }> {
-  const cacheKey = `v3::${lang}::${rawText}`;
+  const cacheKey = `v4::${lang}::${rawText}`;
   const cached = MP3_CACHE.get(cacheKey);
   if (cached) {
     return { buf: cached.buf, voice: cached.voice, cached: true };
@@ -68,29 +68,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
   }
 
-  // Пакетный синтез всех ивритских сегментов хода за 1 HTTP-запрос поверх одного тёплого WebSocket (~0.3с на сегмент, 0 холостых пауз!)
+  // Параллельный пакетный синтез на свежих одноразовых сокетах / Azure F0 (ноль блокировки очереди!)
   if (Array.isArray(body.batch)) {
-    const items: Array<{ id: number | string; ok: boolean; audioBase64?: string; audioMime?: string }> = [];
-    for (const entry of body.batch.slice(0, 24)) {
-      const id = entry?.id ?? items.length;
-      const txt = String(entry?.text || '').slice(0, 650).trim();
-      const lang: 'he' | 'ru' = entry?.lang === 'ru' ? 'ru' : 'he';
-      if (!txt) {
-        items.push({ id, ok: false });
-        continue;
-      }
-      try {
-        const { buf } = await getOrSynthMp3(txt, lang);
-        items.push({
-          id,
-          ok: true,
-          audioBase64: buf.toString('base64'),
-          audioMime: 'audio/mpeg',
-        });
-      } catch {
-        items.push({ id, ok: false });
-      }
-    }
+    const items = await Promise.all(
+      body.batch.slice(0, 24).map(async (entry, idx) => {
+        const id = entry?.id ?? idx;
+        const txt = String(entry?.text || '').slice(0, 650).trim();
+        const lang: 'he' | 'ru' = entry?.lang === 'ru' ? 'ru' : 'he';
+        if (!txt) return { id, ok: false };
+        try {
+          const { buf } = await getOrSynthMp3(txt, lang);
+          return {
+            id,
+            ok: true,
+            audioBase64: buf.toString('base64'),
+            audioMime: 'audio/mpeg',
+          };
+        } catch {
+          return { id, ok: false };
+        }
+      })
+    );
     return NextResponse.json(
       { ok: true, items },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }

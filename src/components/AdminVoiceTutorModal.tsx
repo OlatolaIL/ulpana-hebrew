@@ -25,6 +25,8 @@ import {
   stopSpeech,
   getStudioAudioForWord,
   getCuratedSentenceAudio,
+  loadSentenceManifest,
+  normalizeSentenceKey,
 } from '@/lib/speech';
 import { stripNikkud, tokenizeText } from '@/lib/transcription';
 import {
@@ -110,6 +112,9 @@ interface TutorTurnResponse {
   heardTranscript?: string;
   mode?: string;
   currentStage?: string;
+  combinedAudioBase64?: string;
+  combinedAudioMime?: string;
+  ttsEngine?: string;
   speechSegments?: SpeechSegment[];
   displayHebrew?: string;
   displayTranscription?: string;
@@ -183,6 +188,7 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
   const preloadedObjectUrlRef = useRef<string | null>(null);
   const activePlaybackCancelRef = useRef<(() => void) | null>(null);
   const echoGuardUntilRef = useRef<number>(0);
+  const dialogueAudioMapRef = useRef<Record<string, string> | null>(null);
   const wakeLockRef = useRef<any>(null);
 
   // Web Audio / Microphone VAD refs
@@ -382,6 +388,34 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       void releaseWakeLock();
     };
   }, [stopTeacherAudio, teardownMicrophone, releaseWakeLock]);
+
+  // Предзагрузка обоих готовых студийных манифестов (sentences 2669 MP3 + dialogues 2657 MP3, R-24/R-27)
+  useEffect(() => {
+    if (!isOpen || !isAdmin) return;
+    loadSentenceManifest();
+    if (dialogueAudioMapRef.current) return;
+    fetch('/audio/dialogues/manifest.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((raw) => {
+        if (!raw || typeof raw !== 'object') return;
+        const map: Record<string, string> = {};
+        for (const entry of Object.values(raw) as Array<{
+          speakerGender?: string;
+          fileName?: string;
+          hebrew?: string;
+        }>) {
+          if (entry?.speakerGender !== 'male' || !entry?.fileName || !entry?.hebrew) continue;
+          const k = normalizeSentenceKey(entry.hebrew);
+          if (k && !map[k]) {
+            map[k] = entry.fileName.startsWith('/')
+              ? entry.fileName
+              : `/audio/dialogues/${entry.fileName}`;
+          }
+        }
+        dialogueAudioMapRef.current = map;
+      })
+      .catch(() => {});
+  }, [isOpen, isAdmin]);
 
   // Получение / автообновление короткоживущего токена моста
   const ensureBridgeCredentials = useCallback(async (): Promise<BridgeCredentials> => {
@@ -627,9 +661,11 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
           .replace(/\s+/g, ' ')
           .trim();
         if (!cleanHe) return null;
-        return !cleanHe.includes(' ')
-          ? getStudioAudioForWord(s.text)
-          : getCuratedSentenceAudio(s.text, 'male');
+        if (!cleanHe.includes(' ')) return getStudioAudioForWord(s.text);
+        const sentUrl = getCuratedSentenceAudio(s.text, 'male');
+        if (sentUrl) return sentUrl;
+        const dKey = normalizeSentenceKey(s.text);
+        return dialogueAudioMapRef.current?.[dKey] || null;
       };
 
       const HEBREW_LETTER_TO_RU: Record<string, string> = {
@@ -781,12 +817,9 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
                 }
               }
             } catch {}
+            // БЕЗ дублирующего ретрая в тот же /api/admin/tutor/tts (который удваивал ожидание до 15.8с)!
             for (const idx of unresolved) {
-              if (playbackEpochRef.current !== epoch) {
-                resolvers[idx](null);
-              } else {
-                resolvers[idx](await fetchSegmentAudioObjectUrl(groupedSegments[idx]));
-              }
+              resolvers[idx](null);
             }
           }
         })();
@@ -822,12 +855,9 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
                 }
               }
             } catch {}
+            // БЕЗ дублирующего ретрая в тот же /api/admin/tutor/tts (который удваивал ожидание до 15.8с)!
             for (const idx of unresolved) {
-              if (playbackEpochRef.current !== epoch) {
-                resolvers[idx](null);
-              } else {
-                resolvers[idx](await fetchSegmentAudioObjectUrl(groupedSegments[idx]));
-              }
+              resolvers[idx](null);
             }
           }
         })();
@@ -1075,9 +1105,52 @@ export const AdminVoiceTutorModal: React.FC<AdminVoiceTutorModalProps> = ({
       setPronunciationNote(data.pronunciationNote || null);
 
       const shouldEnd = executeTutorActions(data.actions);
+
+      // Единый двуязычный студийный MP3 (Azure Speech F0 multi-voice SSML: DmitryNeural + AvriNeural в 1 потоке!)
+      if (data.combinedAudioBase64) {
+        const epoch = ++playbackEpochRef.current;
+        setPhaseSync('speaking');
+        consecutiveBargeFramesRef.current = 0;
+        const summaryCaption = (data.speechSegments || [])
+          .map((s) => s.text)
+          .filter(Boolean)
+          .join(' ');
+        setActiveCaption(summaryCaption);
+        let blobUrl: string | null = null;
+        try {
+          const bin = atob(data.combinedAudioBase64);
+          const bytes = new Uint8Array(bin.length);
+          for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+          blobUrl = URL.createObjectURL(
+            new Blob([bytes], { type: data.combinedAudioMime || 'audio/mpeg' })
+          );
+        } catch {}
+        if (blobUrl && playbackEpochRef.current === epoch) {
+          const userRate = tutorSpeedRef.current || 1.0;
+          await playUrlOnPersistentAudio(blobUrl, userRate, epoch, true, 0);
+          if (playbackEpochRef.current !== epoch) return;
+          setActiveCaption('');
+          if (shouldEnd) {
+            shutdownAll();
+            onClose();
+            return;
+          }
+          if (phaseRef.current === 'speaking') {
+            echoGuardUntilRef.current = Date.now() + 220;
+            preRollChunksRef.current = [];
+            activeTurnChunksRef.current = [];
+            consecutiveSpeechFramesRef.current = 0;
+            consecutiveBargeFramesRef.current = 0;
+            silenceStartMsRef.current = null;
+            setPhaseSync('listening');
+          }
+          return;
+        }
+      }
+
       await playTeacherSegments(data.speechSegments || [], shouldEnd);
     },
-    [executeTutorActions, playTeacherSegments, setPhaseSync]
+    [executeTutorActions, playTeacherSegments, playUrlOnPersistentAudio, setPhaseSync, shutdownAll, onClose]
   );
 
   // Отправка записанной голосовой реплики (.wav) на Hetzner
