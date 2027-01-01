@@ -57,7 +57,7 @@ function getQuizOptionsForIndex(quizIndex: number, currentLetter: HebrewLetter |
   return result;
 }
 
-export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = () => {
+export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = ({ userProfile }) => {
   const [activeTab, setActiveTab] = useState<TabMode>('grid');
   const [displayMode, setDisplayMode] = useState<ViewDisplay>('both');
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'regular' | 'sofit'>('all');
@@ -322,7 +322,10 @@ export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = () => {
 
     if (isCorrect) {
       setQuizScore((prev) => prev + 1);
-      speakHebrew(currentQuizLetter.exampleWord.hebrew);
+      speakHebrew(currentQuizLetter.exampleWord.hebrew, {
+        rate: userProfile.speechRate || 0.7,
+        gender: userProfile.gender,
+      });
     }
 
     setTimeout(() => {
@@ -494,12 +497,12 @@ export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = () => {
                     <span>№{item.gematria}</span>
                     <div className="flex items-center gap-1">
                       {rule && (
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 font-hebrew">
-                          {rule.strokesCount === 1 ? '1 штрих' : '2 штриха'}
+                        <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 font-hebrew">
+                          {rule.strokesCount === 1 ? '1 штр.' : '2 штр.'}
                         </span>
                       )}
                       {item.isSofit && (
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-hebrew">
+                        <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-hebrew">
                           софит
                         </span>
                       )}
@@ -540,17 +543,20 @@ export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = () => {
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        speakHebrew(item.exampleWord.hebrew);
+                        speakHebrew(item.exampleWord.hebrew, {
+                          rate: userProfile.speechRate || 0.7,
+                          gender: userProfile.gender,
+                        });
                       }}
-                      className="p-1.5 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition cursor-pointer"
+                      className="w-9 h-9 rounded-xl flex items-center justify-center bg-blue-50/70 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition cursor-pointer"
                       title="Прослушать пример слова"
                     >
-                      <Volume2 className="w-3.5 h-3.5" />
+                      <Volume2 className="w-4 h-4" />
                     </button>
 
-                    <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 group-hover:underline flex items-center gap-0.5">
+                    <span className="text-xs font-bold text-blue-600 dark:text-blue-400 group-hover:underline flex items-center gap-0.5">
                       <span>Практика</span>
-                      <ChevronRight className="w-3 h-3" />
+                      <ChevronRight className="w-3.5 h-3.5" />
                     </span>
                   </div>
                 </div>
@@ -580,8 +586,13 @@ export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = () => {
                     {`Буква ${selectedLetter.nameRussian} (${selectedLetter.nameHebrew})`}
                   </h2>
                   <button
-                    onClick={() => speakHebrew(selectedLetter.exampleWord.hebrew)}
-                    className="p-1.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-600 hover:bg-blue-100 transition cursor-pointer"
+                    onClick={() =>
+                      speakHebrew(selectedLetter.exampleWord.hebrew, {
+                        rate: userProfile.speechRate || 0.7,
+                        gender: userProfile.gender,
+                      })
+                    }
+                    className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 hover:bg-blue-100 flex items-center justify-center transition cursor-pointer shrink-0"
                     title="Озвучить пример слова"
                   >
                     <Volume2 className="w-4 h-4" />
@@ -622,10 +633,10 @@ export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = () => {
             </select>
           </div>
 
-          {/* Рабочая зона: Правила слева + Холст справа */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Левая колонка: Правила написания и пошаговые подсказки */}
-            <div className="lg:col-span-5 space-y-4 font-hebrew">
+          {/* Рабочая зона: на мобильных ХОЛСТ ПЕРВЫМ (order-1), правила ниже (order-2); на десктопе правила слева + холст справа */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+            {/* Левая колонка (десктоп) / Нижняя (мобильный): Правила написания и пошаговые подсказки */}
+            <div className="order-2 lg:order-1 lg:col-span-5 space-y-4 font-hebrew">
               {/* Карточка сравнения форм */}
               <div className="grid grid-cols-2 gap-3 font-hebrew">
                 <div className="bg-zinc-50 dark:bg-zinc-800/60 p-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 text-center">
@@ -757,8 +768,33 @@ export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = () => {
               </div>
             </div>
 
-            {/* Правая колонка: Интерактивный точный холст + Векторные слои */}
-            <div className="lg:col-span-7 flex flex-col items-center space-y-4">
+            {/* Правая колонка (десктоп) / ПЕРВАЯ на мобильном: Интерактивный холст */}
+            <div className="order-1 lg:order-2 lg:col-span-7 flex flex-col items-center space-y-3.5">
+              {/* Компактное сравнение печатной/рукописной прямо над холстом на мобильных */}
+              <div className="w-full max-w-[360px] lg:hidden flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700">
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex items-baseline gap-1.5">
+                    <span className="text-xs text-zinc-500 font-semibold">Печ.</span>
+                    <span className="font-hebrew text-2xl font-bold text-zinc-900 dark:text-zinc-50">{selectedLetter.letter}</span>
+                  </span>
+                  <span className="text-zinc-300 dark:text-zinc-600">/</span>
+                  <span className="inline-flex items-baseline gap-1.5">
+                    <span className="text-xs text-blue-600 dark:text-blue-400 font-semibold">Рук.</span>
+                    <span className="font-cursive text-3xl font-bold text-blue-600 dark:text-blue-400">{selectedLetter.cursiveLetter}</span>
+                  </span>
+                </div>
+                {currentRule && (
+                  <button
+                    type="button"
+                    onClick={isAnimating ? stopAnimation : playDemoAnimation}
+                    className="h-9 px-3 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    {isAnimating ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                    <span>{isAnimating ? 'Стоп' : `Показ (${currentRule.strokesCount})`}</span>
+                  </button>
+                )}
+              </div>
+
               {/* Контейнер холста 360x360 с адаптивной подгонкой */}
               <div className="relative w-full max-w-[360px] aspect-square rounded-3xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 shadow-inner overflow-hidden flex items-center justify-center select-none">
                 {/* 1. Слой линовки израильской школьной тетради (מחברת שורות) */}
@@ -766,14 +802,14 @@ export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = () => {
                   <div className="absolute inset-0 pointer-events-none z-0">
                     {/* Надстрочная линия (для Ламед) - y ≈ 12.5% */}
                     <div className="absolute w-full top-[12.5%] border-b border-purple-300/60 dark:border-purple-800/60 border-dashed">
-                      <span className="absolute left-2 -top-3.5 text-[9px] font-semibold text-purple-600 dark:text-purple-400 font-hebrew">
-                        Надстрочная (Ламед ל)
+                      <span className="absolute left-2 -top-4 text-[11px] font-semibold text-purple-600 dark:text-purple-400 font-hebrew">
+                        Надстрочная (ל)
                       </span>
                     </div>
 
                     {/* Верхняя линия строки (Top line) - y ≈ 32% */}
                     <div className="absolute w-full top-[32%] border-b border-zinc-300 dark:border-zinc-700">
-                      <span className="absolute left-2 -top-3.5 text-[9px] font-semibold text-zinc-400 font-hebrew">
+                      <span className="absolute left-2 -top-4 text-[11px] font-semibold text-zinc-500 font-hebrew">
                         Верх строки
                       </span>
                     </div>
@@ -783,15 +819,15 @@ export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = () => {
 
                     {/* Базовая линия строки (Baseline) - y ≈ 69% */}
                     <div className="absolute w-full top-[69%] border-b-2 border-indigo-400/80 dark:border-indigo-600/80">
-                      <span className="absolute left-2 -top-3.5 text-[9px] font-bold text-indigo-600 dark:text-indigo-400 font-hebrew">
-                        Базовая линия строки
+                      <span className="absolute left-2 -top-4 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 font-hebrew">
+                        Базовая линия
                       </span>
                     </div>
 
                     {/* Подстрочная линия (Descender) - y ≈ 89% */}
                     <div className="absolute w-full top-[89%] border-b border-rose-300/60 dark:border-rose-800/60 border-dashed">
-                      <span className="absolute left-2 -top-3.5 text-[9px] font-semibold text-rose-500 dark:text-rose-400 font-hebrew">
-                        Подстрочная (софиты ך, ן, ף, ץ)
+                      <span className="absolute left-2 -top-4 text-[11px] font-semibold text-rose-500 dark:text-rose-400 font-hebrew">
+                        Софиты (ך ן ף ץ)
                       </span>
                     </div>
                   </div>
@@ -889,13 +925,13 @@ export const AlphabetTrainer: React.FC<AlphabetTrainerProps> = () => {
               {/* Панель инструментов холста */}
               <div className="flex flex-wrap items-center justify-center gap-2 w-full max-w-[440px] font-hebrew">
                 {/* Выбор цвета чернил */}
-                <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl">
+                <div className="flex items-center gap-1.5 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-2xl">
                   {['#2563eb', '#18181b', '#9333ea', '#059669'].map((c) => (
                     <button
                       key={c}
                       onClick={() => setPenColor(c)}
-                      className={`w-6 h-6 rounded-lg transition transform active:scale-90 cursor-pointer ${
-                        penColor === c ? 'ring-2 ring-offset-1 ring-blue-500 scale-110' : 'opacity-70'
+                      className={`w-8 h-8 rounded-xl transition transform active:scale-90 cursor-pointer ${
+                        penColor === c ? 'ring-2 ring-offset-1 ring-blue-500 scale-105' : 'opacity-70'
                       }`}
                       style={{ backgroundColor: c }}
                       title="Выбрать цвет чернил"

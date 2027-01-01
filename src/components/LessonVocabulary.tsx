@@ -275,7 +275,7 @@ export const LessonVocabulary: React.FC<LessonVocabularyProps> = ({
     if (gender === 'm') {
       return (
         <span
-          className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/60"
+          className="px-2 py-0.5 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/60"
           title="Мужской род"
         >
           м.р. ♂
@@ -285,7 +285,7 @@ export const LessonVocabulary: React.FC<LessonVocabularyProps> = ({
     if (gender === 'f') {
       return (
         <span
-          className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60"
+          className="px-2 py-0.5 rounded-lg text-xs font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60"
           title="Женский род"
         >
           ж.р. ♀
@@ -295,7 +295,7 @@ export const LessonVocabulary: React.FC<LessonVocabularyProps> = ({
     if (gender === 'both') {
       return (
         <span
-          className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60"
+          className="px-2 py-0.5 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60"
           title="Общий род"
         >
           общ. ⚥
@@ -430,10 +430,10 @@ export const LessonVocabulary: React.FC<LessonVocabularyProps> = ({
                       {/* Крупное слово на иврите */}
                       <div
                         dir="rtl"
-                        className={`font-black tracking-tight leading-tight select-text ${
+                        className={`font-black tracking-tight leading-[1.35] select-text ${
                           isCursive
-                            ? 'font-cursive text-4xl sm:text-5xl md:text-6xl text-blue-600 dark:text-blue-400'
-                            : 'font-hebrew text-4xl sm:text-5xl md:text-6xl text-zinc-900 dark:text-zinc-50'
+                            ? 'font-cursive text-[48px] sm:text-6xl text-blue-600 dark:text-blue-400'
+                            : 'font-hebrew text-[48px] sm:text-6xl text-zinc-900 dark:text-zinc-50'
                         }`}
                       >
                         {userProfile.showNikkud ? currentWord.hebrew : currentWord.hebrewPlain}
@@ -564,10 +564,10 @@ export const LessonVocabulary: React.FC<LessonVocabularyProps> = ({
                               onClick={() =>
                                 speakHebrew(currentWord.exampleSentence!.hebrew, { rate: userProfile.speechRate || 1.0 })
                               }
-                              className="p-1 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-zinc-800 transition shrink-0"
+                              className="w-9 h-9 rounded-xl flex items-center justify-center text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition shrink-0 cursor-pointer"
                               title="Озвучить пример"
                             >
-                              <Volume2 className="w-3.5 h-3.5" />
+                              <Volume2 className="w-4 h-4" />
                             </button>
                           </div>
                           <p className="text-xs text-zinc-500 dark:text-zinc-400">

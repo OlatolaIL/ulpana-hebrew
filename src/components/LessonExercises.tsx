@@ -630,7 +630,12 @@ export const LessonExercises: React.FC<LessonExercisesProps> = ({
                   /[\u0590-\u05FF]/.test(currentEx.correctAnswer)
                     ? currentEx.correctAnswer
                     : '');
-                if (textToSpeak) speakHebrew(textToSpeak);
+                if (textToSpeak) {
+                  speakHebrew(textToSpeak, {
+                    rate: userProfile.speechRate || 0.7,
+                    gender: userProfile.gender,
+                  });
+                }
               }}
               className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 font-bold hover:bg-blue-100 dark:hover:bg-blue-900 transition shadow-sm cursor-pointer active:scale-95 text-xs sm:text-sm"
             >
@@ -673,7 +678,7 @@ export const LessonExercises: React.FC<LessonExercisesProps> = ({
                       type="button"
                       disabled={isAnswered}
                       onClick={() => handleSelectOption(opt)}
-                      className={`flex-1 py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-xl border text-left flex items-center justify-between transition cursor-pointer ${btnClass}`}
+                      className={`flex-1 min-h-[54px] py-3 px-4 rounded-2xl border-2 text-left flex items-center justify-between transition cursor-pointer active:scale-[0.99] ${btnClass}`}
                     >
                       <span
                         dir={isDisplayHebrew ? 'rtl' : 'ltr'}
@@ -681,8 +686,8 @@ export const LessonExercises: React.FC<LessonExercisesProps> = ({
                           isDisplayHebrew
                             ? isCursive
                               ? 'font-cursive text-2xl md:text-3xl font-bold'
-                              : 'font-hebrew text-lg font-bold'
-                            : 'text-xs sm:text-sm font-medium'
+                              : 'font-hebrew text-xl font-bold'
+                            : 'text-base font-bold'
                         }
                       >
                         {displayOpt}
@@ -703,9 +708,12 @@ export const LessonExercises: React.FC<LessonExercisesProps> = ({
                         type="button"
                         onClick={() => {
                           const toSpeak = opt && /[\u0590-\u05FF]/.test(opt) ? opt : displayOpt;
-                          speakHebrew(toSpeak);
+                          speakHebrew(toSpeak, {
+                            rate: userProfile.speechRate || 0.7,
+                            gender: userProfile.gender,
+                          });
                         }}
-                        className="p-2.5 sm:p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 transition shrink-0 cursor-pointer active:scale-95"
+                        className="w-12 h-12 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 flex items-center justify-center transition shrink-0 cursor-pointer active:scale-95"
                         title="Прослушать произношение"
                         aria-label={`Прослушать ${displayOpt}`}
                       >
@@ -820,7 +828,12 @@ export const LessonExercises: React.FC<LessonExercisesProps> = ({
               <div className="flex items-center justify-end px-1">
                 <button
                   type="button"
-                  onClick={() => speakHebrew(sentenceStructure.fullSentence)}
+                  onClick={() =>
+                    speakHebrew(sentenceStructure.fullSentence, {
+                      rate: userProfile.speechRate || 0.7,
+                      gender: userProfile.gender,
+                    })
+                  }
                   className="px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 font-bold hover:bg-blue-100 dark:hover:bg-blue-900 shadow-xs transition active:scale-95 cursor-pointer text-xs flex items-center gap-1.5"
                   title="Прослушать полное предложение"
                 >
@@ -859,7 +872,7 @@ export const LessonExercises: React.FC<LessonExercisesProps> = ({
         {/* Пояснение после ответа с кнопкой «Попробовать снова» при ошибке */}
         {isAnswered && currentEx.explanation && (
           <div
-            className={`p-3 sm:p-3.5 rounded-xl border text-xs leading-relaxed animate-in fade-in ${
+            className={`p-3.5 sm:p-4 rounded-2xl border text-sm leading-relaxed animate-in fade-in ${
               isCorrect
                 ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-200'
                 : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-200'
@@ -893,7 +906,12 @@ export const LessonExercises: React.FC<LessonExercisesProps> = ({
                     type="button"
                     onClick={() => {
                       const textToSpeak = getExerciseHebrewToSpeak(currentEx);
-                      if (textToSpeak) speakHebrew(textToSpeak);
+                      if (textToSpeak) {
+                  speakHebrew(textToSpeak, {
+                    rate: userProfile.speechRate || 0.7,
+                    gender: userProfile.gender,
+                  });
+                }
                     }}
                     className="p-2 rounded-xl bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:text-blue-600 shadow-xs transition active:scale-95 shrink-0 cursor-pointer"
                     title="Прослушать"
