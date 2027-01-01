@@ -93,8 +93,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      {/* Верхний компактный навбар - скрыт во время прохождения урока (Full Immersion Focus Mode) */}
-      {currentView !== 'lesson' && (
+      {/* Верхний компактный навбар - скрыт в режиме погружения (урок и тренировка карточек) */}
+      {currentView !== 'lesson' && currentView !== 'flashcards' && (
         <header className="sticky top-0 z-40 w-full bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800">
         <div className="max-w-6xl mx-auto px-2 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-1 sm:gap-2">
           {/* Логотип: на мобильных только значок א, на десктопе с названием */}
@@ -148,7 +148,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               onClick={() => onNavigate('dictionary')}
               className={`px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition ${
-                currentView === 'dictionary' || currentView === 'flashcards'
+                currentView === 'dictionary'
                   ? 'bg-zinc-100 dark:bg-zinc-800 text-blue-600 dark:text-blue-400'
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
               }`}
@@ -310,8 +310,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       </header>
       )}
 
-      {/* Мобильная нижняя панель навигации (Bottom Bar) - скрыта во время прохождения урока */}
-      {currentView !== 'lesson' && (
+      {/* Мобильная нижняя панель навигации (Bottom Bar) - скрыта в режиме погружения (урок и тренировка карточек) */}
+      {currentView !== 'lesson' && currentView !== 'flashcards' && (
         <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-lg border-t border-zinc-200 dark:border-zinc-800 px-3 py-1.5 flex items-center justify-around shadow-lg">
           <button
             onClick={() => onNavigate('map')}
@@ -345,7 +345,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={() => onNavigate('dictionary')}
             className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition ${
-              currentView === 'dictionary' || currentView === 'flashcards'
+              currentView === 'dictionary'
                 ? 'text-blue-600 dark:text-blue-400 font-bold'
                 : 'text-zinc-400 font-medium'
             }`}

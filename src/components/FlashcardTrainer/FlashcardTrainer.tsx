@@ -18,7 +18,7 @@ import { findOfflineVerbConjugation } from '@/lib/verbConjugations';
 import { useModalHistory } from '@/lib/useHistoryState';
 import { TrainerMode, Tile, FlashcardTrainerProps, VerbAudioTarget } from './types';
 import { splitWordsIntoParts, getCleanHebrewTarget, generateCarouselDirections } from './helpers';
-import { TrainerHeader } from './TrainerHeader';
+import { TrainerHeader, CardTextScale } from './TrainerHeader';
 import { TrainerVictoryModal } from './TrainerVictoryModal';
 import { FlipCardMode } from './modes/FlipCardMode';
 import { BuilderMode } from './modes/BuilderMode';
@@ -241,8 +241,57 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
     const nextStyle: 'print' | 'cursive' =
       userProfile.fontStyle === 'cursive' ? 'print' : 'cursive';
     const updated: UserProfile = { ...userProfile, fontStyle: nextStyle };
+    saveUserProfile(updated);
     if (onUpdateProfile) onUpdateProfile(updated);
   };
+
+  // Масштаб текста карточек (SSR-safe: читается из localStorage в эффекте, R-11)
+  const [cardTextScale, setCardTextScale] = useState<CardTextScale>('large');
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('ulpana_flashcard_text_scale');
+        if (saved === 'normal' || saved === 'large' || saved === 'xl') {
+          setCardTextScale(saved);
+        }
+      } catch {}
+    }
+  }, []);
+
+  const handleChangeTextScale = useCallback((scale: CardTextScale) => {
+    setCardTextScale(scale);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('ulpana_flashcard_text_scale', scale);
+      } catch {}
+    }
+  }, []);
+
+  const handleToggleNikkud = () => {
+    const updated: UserProfile = { ...userProfile, showNikkud: !userProfile.showNikkud };
+    saveUserProfile(updated);
+    if (onUpdateProfile) onUpdateProfile(updated);
+  };
+
+  const handleToggleTranscription = () => {
+    const updated: UserProfile = {
+      ...userProfile,
+      showTranscription: !userProfile.showTranscription,
+    };
+    saveUserProfile(updated);
+    if (onUpdateProfile) onUpdateProfile(updated);
+  };
+
+  // Единый хелпер озвучки с учётом профиля (R-17)
+  const handleSpeakHebrew = useCallback(
+    (text: string, options?: { rate?: number }) => {
+      return speakHebrew(text, {
+        rate: options?.rate ?? (userProfile.speechRate || 0.7),
+        gender: userProfile.gender,
+      });
+    },
+    [userProfile.speechRate, userProfile.gender]
+  );
 
   // Для режима конструктора букв
   const [builderAvailable, setBuilderAvailable] = useState<Tile[]>([]);
@@ -1075,9 +1124,10 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
   const displayTitle = customTitle;
 
   return (
-    <div className="w-full max-w-3xl mx-auto space-y-4">
+    <div className="w-full max-w-3xl mx-auto space-y-2.5 sm:space-y-3">
       <TrainerHeader
         displayTitle={displayTitle}
+        lessonId={lessonId}
         hasVerbs={hasVerbs}
         hasComplex={hasComplex}
         isSplitMode={isSplitMode}
@@ -1094,6 +1144,11 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
         currentIndex={currentIndex}
         wordsLength={words.length}
         masterWordsLength={masterWords.length}
+        textScale={cardTextScale}
+        onChangeTextScale={handleChangeTextScale}
+        onToggleNikkud={handleToggleNikkud}
+        onToggleTranscription={handleToggleTranscription}
+        onClose={onClose}
         onSetMode={(m) => {
           stopSpeech();
           if (mode === 'auto_audio') handleAutoStop();
@@ -1135,11 +1190,12 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
           isCurrentCardFrontRussian={isCurrentCardFrontRussian}
           cardDirection={cardDirection}
           currentIndex={currentIndex}
+          textScale={cardTextScale}
           onFlipCard={handleFlipCard}
           onPrevWord={handlePrevWord}
           onNextWord={handleNextWord}
           onOpenPealim={handleOpenPealim}
-          onSpeakHebrew={speakHebrew}
+          onSpeakHebrew={handleSpeakHebrew}
         />
       )}
 

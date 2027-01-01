@@ -735,7 +735,7 @@ export const ComplexDrillMode: React.FC<ComplexDrillModeProps> = ({
       </div>
 
       {/* ГЛАВНЫЙ ЭКРАН СЛУХОВОГО КОМПЛЕКСА */}
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-lg space-y-6 relative overflow-hidden">
+      <div className="bg-white dark:bg-zinc-900 border-2 border-zinc-200 dark:border-zinc-800 rounded-[28px] p-4 sm:p-6 shadow-lg space-y-5 relative overflow-hidden">
         {/* Индикатор этапа и источника аудио */}
         <div className="flex items-center justify-between text-xs font-medium text-zinc-500 gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
@@ -786,7 +786,7 @@ export const ComplexDrillMode: React.FC<ComplexDrillModeProps> = ({
               {/* Интерактивная ивритская фраза */}
               <div
                 dir="rtl"
-                className={`text-2xl sm:text-3xl font-black text-zinc-900 dark:text-zinc-50 tracking-wide flex flex-wrap justify-center gap-2 ${
+                className={`text-[28px] sm:text-3xl font-black text-zinc-900 dark:text-zinc-50 tracking-wide leading-[1.4] flex flex-wrap justify-center gap-2 ${
                   isCursive ? 'font-cursive' : 'font-print'
                 }`}
               >
@@ -795,7 +795,7 @@ export const ComplexDrillMode: React.FC<ComplexDrillModeProps> = ({
                     key={idx}
                     type="button"
                     onClick={() => handleTokenClick(tok)}
-                    className="hover:text-blue-600 dark:hover:text-blue-400 underline decoration-dotted decoration-zinc-300 dark:decoration-zinc-600 hover:decoration-blue-500 transition cursor-pointer"
+                    className="px-2 py-0.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-400 transition active:scale-95 cursor-pointer"
                   >
                     {showNikkud ? tok.text : stripNikkud(tok.text)}
                   </button>
@@ -804,13 +804,13 @@ export const ComplexDrillMode: React.FC<ComplexDrillModeProps> = ({
 
               {/* Транскрипция */}
               {showTranscription && activeDrill.sentenceTranscription && (
-                <div className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
+                <div className="text-sm sm:text-base font-medium text-zinc-500 dark:text-zinc-400">
                   {activeDrill.sentenceTranscription}
                 </div>
               )}
 
               {/* Русский перевод фразы */}
-              <div className="text-base font-bold text-zinc-800 dark:text-zinc-200">
+              <div className="text-lg sm:text-xl font-extrabold text-zinc-900 dark:text-zinc-100">
                 «{activeDrill.sentenceRu}»
               </div>
             </div>
@@ -1166,7 +1166,7 @@ export const ComplexDrillMode: React.FC<ComplexDrillModeProps> = ({
                               <span
                                 dir="rtl"
                                 className={`font-bold text-zinc-900 dark:text-zinc-100 ${
-                                  isCursive ? 'font-cursive text-lg' : 'font-hebrew text-sm'
+                                  isCursive ? 'font-cursive text-xl' : 'font-hebrew text-lg'
                                 }`}
                               >
                                 {showNikkud ? rf.hebrew : (rf.hebrewPlain || cleanHe)}
@@ -1176,10 +1176,10 @@ export const ComplexDrillMode: React.FC<ComplexDrillModeProps> = ({
                               <button
                                 type="button"
                                 onClick={(e) => handleRootFamilySpeak(e, rf.hebrew)}
-                                className="p-1 rounded-lg hover:bg-purple-100 dark:hover:bg-purple-900/50 text-purple-600 dark:text-purple-400 transition cursor-pointer"
+                                className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-purple-100 dark:hover:bg-purple-900/50 text-purple-600 dark:text-purple-400 transition cursor-pointer"
                                 title="Озвучить слово"
                               >
-                                <Volume2 className="w-3.5 h-3.5" />
+                                <Volume2 className="w-4 h-4" />
                               </button>
 
                               {/* Индикатор в словаре */}
@@ -1204,11 +1204,11 @@ export const ComplexDrillMode: React.FC<ComplexDrillModeProps> = ({
         )}
 
         {/* НИЖНЯЯ НАВИГАЦИЯ */}
-        <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800">
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
           <button
             onClick={handlePrev}
             disabled={currentIndex === 0}
-            className="px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 transition cursor-pointer"
+            className="h-12 px-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 text-sm font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 transition cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" /> Назад
           </button>
@@ -1221,7 +1221,7 @@ export const ComplexDrillMode: React.FC<ComplexDrillModeProps> = ({
 
           <button
             onClick={handleAdvance}
-            className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md hover:shadow-lg transition flex items-center gap-1.5 cursor-pointer"
+            className="h-12 px-5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-md hover:shadow-lg transition flex items-center gap-1.5 cursor-pointer"
           >
             Вперёд <ArrowRight className="w-4 h-4" />
           </button>

@@ -1205,6 +1205,8 @@ export default function Home() {
         className={`flex-1 max-w-6xl w-full mx-auto min-h-0 ${
           currentView === 'lesson'
             ? 'p-1.5 sm:p-2 sm:px-4 flex flex-col overflow-hidden h-full'
+            : currentView === 'flashcards'
+            ? 'px-2.5 sm:px-4 py-2 sm:py-4 pb-5 flex flex-col'
             : 'px-2 sm:px-4 py-4 md:py-6 pb-24 md:pb-8'
         }`}
       >
@@ -1258,20 +1260,7 @@ export default function Home() {
         )}
 
         {currentView === 'flashcards' && (
-          <div className="max-w-3xl mx-auto space-y-4">
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={handleCloseFlashcards}
-                className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition cursor-pointer flex items-center gap-1"
-              >
-                <span>
-                  {flashcardSourceLessonId
-                    ? `← Вернуться в урок ${flashcardSourceLessonId}`
-                    : '← Вернуться в словарик'}
-                </span>
-              </button>
-            </div>
+          <div className="max-w-3xl mx-auto w-full flex-1 flex flex-col">
             <FlashcardTrainer
               key={`${flashcardTitle}-${flashcardWords.length}-${flashcardShuffle ? 'shuffled' : 'ordered'}`}
               initialWords={flashcardWords}

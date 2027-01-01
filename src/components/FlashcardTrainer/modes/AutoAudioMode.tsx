@@ -72,7 +72,7 @@ export const AutoAudioMode: React.FC<AutoAudioModeProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="min-h-[260px] sm:min-h-[300px] bg-gradient-to-b from-white to-blue-50/30 dark:from-zinc-900 dark:to-blue-950/20 border-2 border-blue-200 dark:border-blue-900/60 rounded-3xl p-5 sm:p-6 flex flex-col items-center justify-between text-center relative select-none shadow-xl">
+      <div className="min-h-[320px] sm:min-h-[340px] bg-gradient-to-b from-white to-blue-50/30 dark:from-zinc-900 dark:to-blue-950/20 border-2 border-blue-200 dark:border-blue-900/60 rounded-[28px] p-4 sm:p-6 flex flex-col items-center justify-between text-center relative select-none shadow-xl">
         {/* Верхний статус-бейдж фазы */}
         <div className="w-full flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
@@ -268,29 +268,29 @@ export const AutoAudioMode: React.FC<AutoAudioModeProps> = ({
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="bg-white/90 dark:bg-zinc-800/90 p-2 rounded-xl border border-blue-100 dark:border-blue-900/40">
-                    <span className="text-[9px] font-bold text-zinc-400 uppercase">Инфинитив</span>
-                    <div dir="rtl" className="text-base sm:text-lg font-bold font-hebrew text-zinc-900 dark:text-zinc-100">
+                    <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400">Инфинитив</span>
+                    <div dir="rtl" className="text-lg sm:text-xl font-bold font-hebrew text-zinc-900 dark:text-zinc-100">
                       {triad.infinitive.hebrew}
                     </div>
-                    <div className="text-[10px] text-blue-600 dark:text-blue-400 truncate">
+                    <div className="text-xs text-blue-600 dark:text-blue-400 truncate">
                       {triad.infinitive.transcription}
                     </div>
                   </div>
                   <div className="bg-white/90 dark:bg-zinc-800/90 p-2 rounded-xl border border-blue-100 dark:border-blue-900/40">
-                    <span className="text-[9px] font-bold text-zinc-400 uppercase">Наст. (он)</span>
-                    <div dir="rtl" className="text-base sm:text-lg font-bold font-hebrew text-zinc-900 dark:text-zinc-100">
+                    <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400">Наст. (он)</span>
+                    <div dir="rtl" className="text-lg sm:text-xl font-bold font-hebrew text-zinc-900 dark:text-zinc-100">
                       {triad.presentMasc.hebrew}
                     </div>
-                    <div className="text-[10px] text-blue-600 dark:text-blue-400 truncate">
+                    <div className="text-xs text-blue-600 dark:text-blue-400 truncate">
                       {triad.presentMasc.transcription}
                     </div>
                   </div>
                   <div className="bg-white/90 dark:bg-zinc-800/90 p-2 rounded-xl border border-blue-100 dark:border-blue-900/40">
-                    <span className="text-[9px] font-bold text-zinc-400 uppercase">Прош. (он)</span>
-                    <div dir="rtl" className="text-base sm:text-lg font-bold font-hebrew text-zinc-900 dark:text-zinc-100">
+                    <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400">Прош. (он)</span>
+                    <div dir="rtl" className="text-lg sm:text-xl font-bold font-hebrew text-zinc-900 dark:text-zinc-100">
                       {triad.pastHe.hebrew}
                     </div>
-                    <div className="text-[10px] text-blue-600 dark:text-blue-400 truncate">
+                    <div className="text-xs text-blue-600 dark:text-blue-400 truncate">
                       {triad.pastHe.transcription}
                     </div>
                   </div>
@@ -365,7 +365,7 @@ export const AutoAudioMode: React.FC<AutoAudioModeProps> = ({
                 >
                   <div
                     dir="rtl"
-                    className={`text-3xl sm:text-5xl font-bold ${
+                    className={`text-[42px] sm:text-5xl font-bold leading-[1.38] ${
                       isCursive
                         ? 'font-cursive text-blue-600 dark:text-blue-400'
                         : 'font-hebrew text-zinc-900 dark:text-zinc-50'
@@ -375,7 +375,7 @@ export const AutoAudioMode: React.FC<AutoAudioModeProps> = ({
                   </div>
 
                   {getWordTranscription(currentWord) && (
-                    <p className="text-sm sm:text-base font-semibold text-blue-600 dark:text-blue-400">
+                    <p className="text-lg sm:text-xl font-semibold text-blue-600 dark:text-blue-400">
                       [{getWordTranscription(currentWord)}]
                     </p>
                   )}
@@ -384,10 +384,10 @@ export const AutoAudioMode: React.FC<AutoAudioModeProps> = ({
             ) : (
               /* Направление: Иврит (вопрос) → Русский (ответ) */
               <>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <div
                     dir="rtl"
-                    className={`text-3xl sm:text-5xl font-bold text-zinc-900 dark:text-zinc-50 ${
+                    className={`text-[42px] sm:text-5xl font-bold leading-[1.38] text-zinc-900 dark:text-zinc-50 ${
                       isCursive ? 'font-cursive text-blue-600 dark:text-blue-400' : 'font-hebrew'
                     }`}
                   >
@@ -395,16 +395,16 @@ export const AutoAudioMode: React.FC<AutoAudioModeProps> = ({
                   </div>
 
                   {getWordTranscription(currentWord) && (
-                    <p className="text-sm sm:text-base font-semibold text-blue-600 dark:text-blue-400">
+                    <p className="text-lg sm:text-xl font-semibold text-blue-600 dark:text-blue-400">
                       [{getWordTranscription(currentWord)}]
                     </p>
                   )}
                 </div>
 
                 <div
-                  className={`text-2xl sm:text-3xl font-bold transition-all duration-500 ${
+                  className={`text-2xl sm:text-3xl font-extrabold transition-all duration-500 ${
                     autoPhase === 'reveal' || autoPhase === 'idle' || autoPhase === 'paused'
-                      ? 'text-zinc-700 dark:text-zinc-200 opacity-100 filter-none'
+                      ? 'text-zinc-800 dark:text-zinc-100 opacity-100 filter-none'
                       : 'opacity-10 filter blur-md select-none pointer-events-none'
                   }`}
                 >

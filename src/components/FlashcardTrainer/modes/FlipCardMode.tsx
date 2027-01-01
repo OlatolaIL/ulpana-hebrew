@@ -11,7 +11,7 @@ import { getVerbDrillSentences } from '@/data/verbSentencesData';
 import { adaptSentenceForGender } from '@/lib/drills/sentenceGenderAdapter';
 import { getRecordedSentenceAudio, speakHebrew, stopSpeech } from '@/lib/speech';
 import { VerbTriadBlock } from '../VerbTriadBlock';
-import { ComplexVerbHintBlock } from '../ComplexVerbHintBlock';
+import { ComplexVerbHintBlock, SentenceLookupPayload } from '../ComplexVerbHintBlock';
 
 interface FlipCardModeProps {
   currentWord: Word;
@@ -20,6 +20,7 @@ interface FlipCardModeProps {
   isCurrentCardFrontRussian: boolean;
   cardDirection: 'he-ru' | 'ru-he' | 'carousel';
   currentIndex: number;
+  textScale?: 'normal' | 'large' | 'xl';
   onFlipCard: () => void;
   onPrevWord: () => void;
   onNextWord: (quality?: number) => void;
@@ -34,15 +35,52 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
   isCurrentCardFrontRussian,
   cardDirection,
   currentIndex,
+  textScale = 'large',
   onFlipCard,
   onPrevWord,
   onNextWord,
   onOpenPealim,
   onSpeakHebrew,
 }) => {
+  const hebrewFrontSizeClass =
+    textScale === 'xl'
+      ? 'text-[54px] sm:text-[64px]'
+      : textScale === 'normal'
+      ? 'text-[38px] sm:text-5xl'
+      : 'text-[46px] sm:text-6xl';
+  const russianFrontSizeClass =
+    textScale === 'xl'
+      ? 'text-[38px] sm:text-5xl'
+      : textScale === 'normal'
+      ? 'text-[28px] sm:text-4xl'
+      : 'text-[34px] sm:text-[42px]';
+  const transcriptionFrontSizeClass =
+    textScale === 'xl'
+      ? 'text-[21px] sm:text-2xl'
+      : textScale === 'normal'
+      ? 'text-[17px] sm:text-lg'
+      : 'text-[19px] sm:text-xl';
+  const backRussianSizeClass =
+    textScale === 'xl'
+      ? 'text-[30px] sm:text-4xl'
+      : textScale === 'normal'
+      ? 'text-2xl sm:text-3xl'
+      : 'text-[27px] sm:text-3xl';
+  const backHebrewSizeClass =
+    textScale === 'xl'
+      ? 'text-[36px] sm:text-[42px]'
+      : textScale === 'normal'
+      ? 'text-[28px] sm:text-3xl'
+      : 'text-[32px] sm:text-[38px]';
+  const backHebrewHeroSizeClass =
+    textScale === 'xl'
+      ? 'text-[44px] sm:text-5xl'
+      : textScale === 'normal'
+      ? 'text-[34px] sm:text-4xl'
+      : 'text-[40px] sm:text-5xl';
   const isCursive = userProfile.fontStyle === 'cursive';
   const [isTipOpen, setIsTipOpen] = useState(false);
-  const [selectedLookupWord, setSelectedLookupWord] = useState<string | null>(null);
+  const [selectedLookup, setSelectedLookup] = useState<SentenceLookupPayload | null>(null);
   const tip = currentWord ? detectLinguisticTip(currentWord) : null;
 
   // Поиск предложений в матрице Комплекса (R-18) для глаголов
@@ -158,80 +196,57 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
 
   if (!currentWord) return null;
 
+  const pictogram = getHebrewPictogram(currentWord.hebrew);
+
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="space-y-3">
       {/* Сама карточка */}
       <div
         onClick={onFlipCard}
-        className="min-h-[200px] sm:min-h-[270px] bg-white dark:bg-zinc-900 border-2 border-zinc-200 dark:border-zinc-800 rounded-3xl p-4 sm:p-6 flex flex-col items-center justify-center text-center cursor-pointer shadow-lg hover:border-blue-500/50 transition duration-300 relative select-none"
+        className={`bg-white dark:bg-zinc-900 border-2 rounded-[28px] p-4 sm:p-6 flex flex-col cursor-pointer shadow-lg transition duration-300 relative select-none ${
+          !isFlipped
+            ? 'border-zinc-200 dark:border-zinc-800 hover:border-blue-500/50 text-center min-h-[360px] sm:min-h-[350px] justify-between'
+            : 'border-blue-500/35 dark:border-blue-500/40 text-left gap-3'
+        }`}
       >
-        <div className="absolute top-3 right-3 flex items-center gap-1.5">
-          {drillSentences.length > 0 && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handlePlayHintPhrase();
-              }}
-              className={`p-2 rounded-full transition shadow-sm cursor-pointer ${
-                isPlayingHint
-                  ? 'bg-amber-200 dark:bg-amber-800 text-amber-900 dark:text-amber-100 ring-2 ring-amber-400 animate-pulse'
-                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/60'
-              }`}
-              title={`Фраза из комплекса: ${
-                hintTense === 'present' ? 'настоящее' : 'прошедшее'
-              } время (нажмите для воспроизведения)`}
-            >
-              <Sparkles className="w-4 h-4" />
-            </button>
-          )}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onSpeakHebrew(currentWord.hebrew);
-            }}
-            className="p-2 rounded-full bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 hover:bg-blue-100 transition shadow-sm cursor-pointer"
-            title={
-              isCurrentCardFrontRussian && !isFlipped
-                ? 'Озвучить инфинитив'
-                : 'Озвучить'
-            }
-          >
-            <Volume2 className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Кнопка подсказки в верхнем левом углу карточки */}
-        {tip && (
-          <div className="absolute top-3 left-3">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsTipOpen(true);
-              }}
-              className="p-1.5 sm:p-2 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200/80 dark:border-amber-800/80 transition shadow-xs cursor-pointer"
-              title={`Лингвистическая подсказка: ${tip.ruleTitle}`}
-            >
-              <span className="text-sm">💡</span>
-            </button>
-          </div>
-        )}
-
         {!isFlipped ? (
-          isCurrentCardFrontRussian ? (
-            /* Лицевая сторона: Русский → Иврит (обратный режим) */
-            <div className="space-y-3 sm:space-y-4">
-              <div className="flex items-center justify-center gap-2 flex-wrap">
-                <span className="text-[11px] uppercase tracking-wider font-semibold text-zinc-400">
-                  Русский (вспомните иврит)
+          <>
+            {/* Верхняя мета-строка внутри карточки (пиктограмма, управление, подсказка) */}
+            <div className="w-full flex items-center justify-between gap-2 min-h-[36px]">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {pictogram && (() => {
+                  const isMale = pictogram.includes('♂');
+                  const isFemale = pictogram.includes('♀');
+                  return (
+                    <span
+                      className={`inline-flex items-center justify-center text-base sm:text-lg px-2.5 py-0.5 rounded-xl border font-bold select-none shadow-2xs ${
+                        isMale
+                          ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                          : isFemale
+                          ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                          : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700'
+                      }`}
+                    >
+                      {pictogram}
+                    </span>
+                  );
+                })()}
+
+                <span
+                  className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                    isCurrentCardFrontRussian
+                      ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300/60'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                  }`}
+                >
+                  {isCurrentCardFrontRussian
+                    ? 'Русский → Иврит'
+                    : triad?.binyanClean || 'Иврит → Русский'}
                 </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300/60">
-                  Русский → Иврит
-                </span>
+
                 {triad?.prepositionInfo && (
                   <span
-                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300/60 shadow-2xs"
+                    className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300/60 shadow-2xs"
                     title={`Управление: ${triad.prepositionInfo.ruleRu}`}
                   >
                     + {triad.prepositionInfo.preposition}
@@ -239,30 +254,62 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
                 )}
               </div>
 
-              {getHebrewPictogram(currentWord.hebrew) && (() => {
-                const icon = getHebrewPictogram(currentWord.hebrew)!;
-                const isMale = icon.includes('♂');
-                const isFemale = icon.includes('♀');
-                return (
+              {tip && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsTipOpen(true);
+                  }}
+                  className="h-9 px-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200/80 dark:border-amber-800/80 transition shadow-2xs cursor-pointer flex items-center gap-1 text-xs font-bold shrink-0"
+                  title={`Лингвистическая подсказка: ${tip.ruleTitle}`}
+                >
+                  <span>💡</span>
+                  <span className="hidden sm:inline">Правило</span>
+                </button>
+              )}
+            </div>
+
+            {/* Центральное крупное слово */}
+            <div className="my-auto py-5 sm:py-6 space-y-3 w-full">
+              {isCurrentCardFrontRussian ? (
+                <>
+                  <div className="text-xs uppercase tracking-wider font-semibold text-zinc-400">
+                    Вспомните на иврите
+                  </div>
                   <div
-                    className={`inline-flex items-center justify-center text-2xl sm:text-3xl px-4 py-1.5 rounded-2xl border font-bold select-none my-1 shadow-xs animate-in zoom-in-75 ${
-                      isMale
-                        ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 border-sky-200 dark:border-sky-800'
-                        : isFemale
-                        ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                        : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700'
+                    className={`${russianFrontSizeClass} font-extrabold text-zinc-900 dark:text-zinc-50 font-sans tracking-tight leading-tight max-w-md mx-auto break-words`}
+                  >
+                    {currentWord.translation}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div
+                    dir="rtl"
+                    className={`${hebrewFrontSizeClass} font-bold leading-[1.42] text-zinc-900 dark:text-zinc-50 break-words ${
+                      isCursive ? 'font-cursive text-blue-600 dark:text-blue-400' : 'font-hebrew'
                     }`}
                   >
-                    {icon}
+                    {userProfile.showNikkud ? currentWord.hebrew : currentWord.hebrewPlain}
                   </div>
-                );
-              })()}
+                  {userProfile.showTranscription && getWordTranscription(currentWord) && (
+                    <p className={`${transcriptionFrontSizeClass} font-semibold text-blue-600 dark:text-blue-400`}>
+                      [{getWordTranscription(currentWord)}]
+                    </p>
+                  )}
+                </>
+              )}
+              <p className="text-xs sm:text-sm text-zinc-400 font-medium pt-1">
+                Нажмите на карточку, чтобы увидеть ответ
+              </p>
+            </div>
 
-              <div className="text-2xl sm:text-4xl font-bold text-zinc-900 dark:text-zinc-50 font-sans tracking-wide max-w-md mx-auto">
-                {currentWord.translation}
-              </div>
-
-              {/* Подсказка: фраза из комплекса с переключателем времён */}
+            {/* Нижняя зона большого пальца внутри карточки: оба варианта фразы + крупная кнопка озвучки */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full space-y-2.5 pt-3 border-t border-zinc-100 dark:border-zinc-800"
+            >
               <ComplexVerbHintBlock
                 currentWord={currentWord}
                 userProfile={userProfile}
@@ -273,233 +320,146 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
                 isPlaying={isPlayingHint}
               />
 
-              <p className="text-xs text-zinc-400 font-medium">
-                Нажмите на карточку или пробел, чтобы увидеть иврит
-              </p>
-            </div>
-          ) : (
-            /* Лицевая сторона: Иврит → Русский (прямой режим) */
-            <div className="space-y-2 sm:space-y-3">
-              <div className="flex items-center justify-center gap-2 flex-wrap">
-                <span className="text-[11px] uppercase tracking-wider font-semibold text-zinc-400">
-                  Иврит (нажмите для перевода)
-                </span>
-                {triad?.prepositionInfo && (
-                  <span
-                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300/60 shadow-2xs"
-                    title={`Управление: ${triad.prepositionInfo.ruleRu}`}
-                  >
-                    + {triad.prepositionInfo.preposition}
-                  </span>
-                )}
-              </div>
-
-              {getHebrewPictogram(currentWord.hebrew) && (() => {
-                const icon = getHebrewPictogram(currentWord.hebrew)!;
-                const isMale = icon.includes('♂');
-                const isFemale = icon.includes('♀');
-                return (
-                  <div
-                    className={`inline-flex items-center justify-center text-2xl sm:text-3xl px-4 py-1.5 rounded-2xl border font-bold select-none my-1 shadow-xs animate-in zoom-in-75 ${
-                      isMale
-                        ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 border-sky-200 dark:border-sky-800'
-                        : isFemale
-                        ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                        : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700'
-                    }`}
-                  >
-                    {icon}
-                  </div>
-                );
-              })()}
-
-              <div
-                dir="rtl"
-                className={`text-3xl sm:text-5xl font-bold text-zinc-900 dark:text-zinc-50 ${
-                  isCursive ? 'font-cursive text-blue-600 dark:text-blue-400' : 'font-hebrew'
-                }`}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSpeakHebrew(currentWord.hebrew);
+                }}
+                className="w-full h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/70 font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-xs cursor-pointer"
+                title={
+                  isCurrentCardFrontRussian ? 'Озвучить инфинитив' : 'Озвучить'
+                }
               >
-                {userProfile.showNikkud ? currentWord.hebrew : currentWord.hebrewPlain}
-              </div>
-              {userProfile.showTranscription &&
-                getWordTranscription(currentWord) && (
-                  <p className="text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400">
-                    [{getWordTranscription(currentWord)}]
-                  </p>
-                )}
-
-              {/* Подсказка: фраза из комплекса с переключателем времён */}
-              <ComplexVerbHintBlock
-                currentWord={currentWord}
-                userProfile={userProfile}
-                isFlipped={isFlipped}
-                selectedTense={hintTense}
-                onSelectTense={handleSelectTense}
-                onPlayHint={handlePlayHintPhrase}
-                isPlaying={isPlayingHint}
-              />
+                <Volume2 className="w-5 h-5" />
+                <span>{isCurrentCardFrontRussian ? 'Озвучить подсказку' : 'Озвучить'}</span>
+              </button>
             </div>
-          )
-        ) : isCurrentCardFrontRussian ? (
-          /* Оборотная сторона: Иврит и детали (обратный режим) */
-          <div className="space-y-2.5 sm:space-y-3 animate-in fade-in">
-            <span className="text-[11px] uppercase tracking-wider font-semibold text-zinc-400">
-              Иврит и детали
-            </span>
-
-            {getHebrewPictogram(currentWord.hebrew) && (() => {
-              const icon = getHebrewPictogram(currentWord.hebrew)!;
-              const isMale = icon.includes('♂');
-              const isFemale = icon.includes('♀');
-              return (
-                <div
-                  className={`inline-flex items-center justify-center text-xl sm:text-2xl px-3 py-1 rounded-xl border font-bold select-none shadow-xs ${
-                    isMale
-                      ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 border-sky-200 dark:border-sky-800'
-                      : isFemale
-                      ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700'
-                  }`}
-                >
-                  {icon}
-                </div>
-              );
-            })()}
-
-            <div
-              dir="rtl"
-              className={`text-3xl sm:text-5xl font-bold text-zinc-900 dark:text-zinc-50 ${
-                isCursive ? 'font-cursive text-blue-600 dark:text-blue-400' : 'font-hebrew'
-              }`}
-            >
-              {userProfile.showNikkud ? currentWord.hebrew : currentWord.hebrewPlain}
-            </div>
-
-            {getWordTranscription(currentWord) && (
-              <p className="text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 -mt-1">
-                [{getWordTranscription(currentWord)}]
-              </p>
-            )}
-
-            <div className="text-lg sm:text-2xl font-bold text-zinc-700 dark:text-zinc-300 pt-0.5">
-              {currentWord.translation}
-            </div>
-
-            {/* Подсказка: фраза из комплекса с переключателем времён */}
-            <ComplexVerbHintBlock
-              currentWord={currentWord}
-              userProfile={userProfile}
-              isFlipped={isFlipped}
-              selectedTense={hintTense}
-              onSelectTense={handleSelectTense}
-              onPlayHint={handlePlayHintPhrase}
-              isPlaying={isPlayingHint}
-            />
-
-            {triad ? (
-              <VerbTriadBlock
-                triad={triad}
-                showNikkud={userProfile.showNikkud}
-                speechRate={userProfile.speechRate || 1.0}
-                onSpeakHebrew={onSpeakHebrew}
-                onOpenPealim={() => onOpenPealim(currentWord)}
-                onSelectRelatedWord={(rw) => setSelectedLookupWord(rw.hebrew || rw.hebrewPlain)}
-              />
-            ) : (
-              <>
-                {currentWord.root && (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-semibold bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/40">
-                    <span>Шореш:</span>
-                    <span dir="rtl" className="font-bold">
-                      {currentWord.root}
-                    </span>
-                  </div>
-                )}
-
-                {(currentWord.partOfSpeech === 'verb' ||
-                  currentWord.hebrew.startsWith('לִ') ||
-                  currentWord.hebrew.startsWith('לְ') ||
-                  currentWord.hebrew.startsWith('לַ') ||
-                  currentWord.hebrew.startsWith('לָ') ||
-                  Boolean(currentWord.root)) && (
-                  <div className="pt-0.5">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenPealim(currentWord);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 dark:bg-purple-950/80 hover:bg-purple-100 text-purple-700 dark:text-purple-300 text-xs font-bold border border-purple-300/60 dark:border-purple-800 shadow-sm transition active:scale-95 cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Пеалим (спряжения и семья корня)</span>
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* Кнопка лингвистической подсказки */}
-            {tip && (
-              <div className="pt-0.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsTipOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/80 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 text-xs font-bold border border-amber-300/60 dark:border-amber-800 shadow-2xs transition active:scale-95 cursor-pointer"
-                >
-                  <span>💡</span>
-                  <span>{tip.badgeTitle}: {tip.ruleTitle}</span>
-                </button>
-              </div>
-            )}
-          </div>
+          </>
         ) : (
-          /* Оборотная сторона: Перевод и детали (прямой режим) */
-          <div className="space-y-2.5 sm:space-y-3 animate-in fade-in">
-            <span className="text-[11px] uppercase tracking-wider font-semibold text-zinc-400">
-              Перевод и детали
-            </span>
+          /* Оборотная сторона («Всё сразу», без дублей и 9px текста, с кликабельной фразой R-20) */
+          <div className="w-full space-y-3 animate-in fade-in">
+            {/* 1. Герой-ответ: мета-строка + крупный перевод / иврит + кнопка озвучки */}
+            <div className="space-y-2 pb-3 border-b border-zinc-100 dark:border-zinc-800">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {pictogram && (() => {
+                    const isMale = pictogram.includes('♂');
+                    const isFemale = pictogram.includes('♀');
+                    return (
+                      <span
+                        className={`inline-flex items-center justify-center text-sm sm:text-base px-2 py-0.5 rounded-lg border font-bold select-none ${
+                          isMale
+                            ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                            : isFemale
+                            ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                            : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700'
+                        }`}
+                      >
+                        {pictogram}
+                      </span>
+                    );
+                  })()}
 
-            {getHebrewPictogram(currentWord.hebrew) && (() => {
-              const icon = getHebrewPictogram(currentWord.hebrew)!;
-              const isMale = icon.includes('♂');
-              const isFemale = icon.includes('♀');
-              return (
-                <div
-                  className={`inline-flex items-center justify-center text-xl sm:text-2xl px-3 py-1 rounded-xl border font-bold select-none shadow-xs ${
-                    isMale
-                      ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 border-sky-200 dark:border-sky-800'
-                      : isFemale
-                      ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700'
-                  }`}
-                >
-                  {icon}
+                  <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400">
+                    {isCurrentCardFrontRussian ? 'Рус → Ивр' : 'Ивр → Рус'}
+                  </span>
+
+                  {triad && (
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/70 text-blue-800 dark:text-blue-200">
+                      {triad.binyanClean || triad.binyan}
+                    </span>
+                  )}
+
+                  {triad?.prepositionInfo && (
+                    <span
+                      className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300/50"
+                      title={`Управление: ${triad.prepositionInfo.ruleRu}`}
+                    >
+                      + {triad.prepositionInfo.preposition}
+                    </span>
+                  )}
                 </div>
-              );
-            })()}
 
-            <div className="text-xl sm:text-3xl font-bold text-zinc-900 dark:text-zinc-100">
-              {currentWord.translation}
-            </div>
-            <div
-              dir="rtl"
-              className={`text-lg sm:text-2xl text-zinc-600 dark:text-zinc-300 font-bold ${
-                isCursive ? 'font-cursive text-blue-500' : 'font-hebrew'
-              }`}
-            >
-              {currentWord.hebrew}
-            </div>
-            {getWordTranscription(currentWord) && (
-              <p className="text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 -mt-1">
-                [{getWordTranscription(currentWord)}]
-              </p>
-            )}
+                {tip && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsTipOpen(true);
+                    }}
+                    className="h-8 px-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/70 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300/60 dark:border-amber-800 text-xs font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer shrink-0"
+                    title={`Лингвистическая подсказка: ${tip.ruleTitle}`}
+                  >
+                    <span>💡</span>
+                    <span>Правило</span>
+                  </button>
+                )}
+              </div>
 
-            {/* Подсказка: фраза из комплекса с переключателем времён */}
+              <div className="flex items-center justify-between gap-3 pt-0.5">
+                <div className="min-w-0 flex-1 space-y-1">
+                  {isCurrentCardFrontRussian ? (
+                    <>
+                      <div
+                        dir="rtl"
+                        className={`${backHebrewHeroSizeClass} font-bold leading-[1.3] text-zinc-900 dark:text-zinc-50 break-words text-right ${
+                          isCursive ? 'font-cursive text-blue-600 dark:text-blue-400' : 'font-hebrew'
+                        }`}
+                      >
+                        {userProfile.showNikkud ? currentWord.hebrew : currentWord.hebrewPlain}
+                      </div>
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        {getWordTranscription(currentWord) && (
+                          <span className={`${transcriptionFrontSizeClass} font-semibold text-blue-600 dark:text-blue-400`}>
+                            [{getWordTranscription(currentWord)}]
+                          </span>
+                        )}
+                        <span className="text-base sm:text-lg font-bold text-zinc-600 dark:text-zinc-300">
+                          — {currentWord.translation}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className={`${backRussianSizeClass} font-extrabold text-zinc-900 dark:text-zinc-50 leading-tight break-words`}>
+                        {currentWord.translation}
+                      </div>
+                      <div className="flex items-baseline gap-2.5 flex-wrap">
+                        <span
+                          dir="rtl"
+                          className={`${backHebrewSizeClass} font-bold leading-[1.3] ${
+                            isCursive ? 'font-cursive text-blue-600 dark:text-blue-400' : 'font-hebrew text-blue-600 dark:text-blue-400'
+                          }`}
+                        >
+                          {userProfile.showNikkud ? currentWord.hebrew : currentWord.hebrewPlain}
+                        </span>
+                        {getWordTranscription(currentWord) && (
+                          <span className="text-base sm:text-lg font-semibold text-zinc-500 dark:text-zinc-400">
+                            [{getWordTranscription(currentWord)}]
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSpeakHebrew(currentWord.hebrew);
+                  }}
+                  aria-label="Озвучить слово"
+                  title="Озвучить"
+                  className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/70 flex items-center justify-center shrink-0 transition active:scale-95 shadow-xs cursor-pointer"
+                >
+                  <Volume2 className="w-6 h-6" />
+                </button>
+              </div>
+            </div>
+
+            {/* 2. Единый блок фразы-примера (Наст. | Прош. + кликабельные слова R-20) */}
             <ComplexVerbHintBlock
               currentWord={currentWord}
               userProfile={userProfile}
@@ -508,66 +468,59 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
               onSelectTense={handleSelectTense}
               onPlayHint={handlePlayHintPhrase}
               isPlaying={isPlayingHint}
+              onLookupWord={(payload) => setSelectedLookup(payload)}
             />
 
+            {/* 3. Грамматика (VerbTriadBlock с кнопками озвучки в семье корня) */}
             {triad ? (
               <VerbTriadBlock
                 triad={triad}
                 showNikkud={userProfile.showNikkud}
-                speechRate={userProfile.speechRate || 1.0}
+                speechRate={userProfile.speechRate || 0.7}
                 onSpeakHebrew={onSpeakHebrew}
                 onOpenPealim={() => onOpenPealim(currentWord)}
-                onSelectRelatedWord={(rw) => setSelectedLookupWord(rw.hebrew || rw.hebrewPlain)}
+                onSelectRelatedWord={(rw) =>
+                  setSelectedLookup({
+                    word: rw.hebrew || rw.hebrewPlain,
+                    context: '',
+                  })
+                }
               />
             ) : (
-              <>
-                {currentWord.root && (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-semibold bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/40">
-                    <span>Шореш:</span>
-                    <span dir="rtl" className="font-bold">
-                      {currentWord.root}
+              (currentWord.root ||
+                currentWord.partOfSpeech === 'verb' ||
+                currentWord.hebrew.startsWith('לִ') ||
+                currentWord.hebrew.startsWith('לְ') ||
+                currentWord.hebrew.startsWith('לַ') ||
+                currentWord.hebrew.startsWith('לָ')) && (
+                <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                  {currentWord.root && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/40">
+                      <span>שורש:</span>
+                      <span dir="rtl">{currentWord.root}</span>
                     </span>
-                  </div>
-                )}
+                  )}
 
-                {(currentWord.partOfSpeech === 'verb' ||
-                  currentWord.hebrew.startsWith('לִ') ||
-                  currentWord.hebrew.startsWith('לְ') ||
-                  currentWord.hebrew.startsWith('לַ') ||
-                  currentWord.hebrew.startsWith('לָ') ||
-                  Boolean(currentWord.root)) && (
-                  <div className="pt-0.5">
+                  {(currentWord.partOfSpeech === 'verb' ||
+                    currentWord.hebrew.startsWith('לִ') ||
+                    currentWord.hebrew.startsWith('לְ') ||
+                    currentWord.hebrew.startsWith('לַ') ||
+                    currentWord.hebrew.startsWith('לָ') ||
+                    Boolean(currentWord.root)) && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         onOpenPealim(currentWord);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 dark:bg-purple-950/80 hover:bg-purple-100 text-purple-700 dark:text-purple-300 text-xs font-bold border border-purple-300/60 dark:border-purple-800 shadow-sm transition active:scale-95 cursor-pointer"
+                      className="flex-1 min-w-[200px] h-10 px-3 rounded-xl bg-purple-50 dark:bg-purple-950/70 hover:bg-purple-100 text-purple-700 dark:text-purple-300 text-xs sm:text-sm font-bold border border-purple-300/60 dark:border-purple-800 flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Пеалим (спряжения и семья корня)</span>
+                      <Sparkles className="w-4 h-4 text-amber-400" />
+                      <span>Пеалим — все времена и семья корня</span>
                     </button>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* Кнопка лингвистической подсказки */}
-            {tip && (
-              <div className="pt-0.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsTipOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/80 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 text-xs font-bold border border-amber-300/60 dark:border-amber-800 shadow-2xs transition active:scale-95 cursor-pointer"
-                >
-                  <span>💡</span>
-                  <span>{tip.badgeTitle}: {tip.ruleTitle}</span>
-                </button>
-              </div>
+                  )}
+                </div>
+              )
             )}
           </div>
         )}
@@ -581,31 +534,31 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
               type="button"
               disabled={currentIndex === 0}
               onClick={onPrevWord}
-              className="py-3.5 px-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 disabled:opacity-25 disabled:cursor-not-allowed hover:bg-zinc-50 dark:hover:bg-zinc-800 font-bold text-xs sm:text-sm shadow-xs flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0"
+              className="h-14 w-14 sm:w-auto sm:px-5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 disabled:opacity-25 disabled:cursor-not-allowed hover:bg-zinc-50 dark:hover:bg-zinc-800 font-bold text-sm shadow-xs flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0"
               title="Предыдущее слово"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-5 h-5" />
               <span className="hidden sm:inline">Назад</span>
             </button>
 
             <button
               type="button"
               onClick={onFlipCard}
-              className="flex-1 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition active:scale-98 cursor-pointer"
+              className="flex-1 h-14 px-5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-base shadow-md flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
             >
-              <RotateCw className="w-4 h-4" />
+              <RotateCw className="w-5 h-5" />
               <span>Показать ответ</span>
             </button>
           </div>
         </div>
       ) : (
-        /* Действия для открытой карточки (isFlipped) */
-        <div className="space-y-2.5 animate-in fade-in">
+        /* Действия для открытой карточки (isFlipped) — крупные кнопки под большой палец */
+        <div className="space-y-2 animate-in fade-in">
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => onNextWord(1)}
-              className="py-3 sm:py-3.5 px-2 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-2 border-rose-400/80 dark:border-rose-700 font-extrabold text-sm sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
+              className="h-[58px] px-2 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-2 border-rose-400/80 dark:border-rose-700 font-extrabold text-[15px] sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
               title="Забыл (повторить скоро)"
             >
               <span>Забыл</span>
@@ -614,7 +567,7 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
             <button
               type="button"
               onClick={() => onNextWord(3)}
-              className="py-3 sm:py-3.5 px-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border-2 border-amber-400/80 dark:border-amber-700 font-extrabold text-sm sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
+              className="h-[58px] px-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border-2 border-amber-400/80 dark:border-amber-700 font-extrabold text-[15px] sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
               title="С трудом"
             >
               <span>С трудом</span>
@@ -623,19 +576,19 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
             <button
               type="button"
               onClick={() => onNextWord(5)}
-              className="py-3 sm:py-3.5 px-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-2 border-emerald-400/80 dark:border-emerald-700 font-extrabold text-sm sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
+              className="h-[58px] px-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-2 border-emerald-400/80 dark:border-emerald-700 font-extrabold text-[15px] sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
               title="Легко"
             >
               <span>Легко</span>
             </button>
           </div>
 
-          <div className="flex items-center justify-between pt-1 px-1">
+          <div className="flex items-center justify-between pt-0.5 px-1">
             <button
               type="button"
               disabled={currentIndex === 0}
               onClick={onPrevWord}
-              className="text-xs font-semibold text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 transition inline-flex items-center gap-1 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+              className="text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 transition inline-flex items-center gap-1 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer py-1"
               title="Предыдущее слово"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
@@ -645,7 +598,7 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
             <button
               type="button"
               onClick={onFlipCard}
-              className="text-xs font-semibold text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 transition inline-flex items-center gap-1 cursor-pointer"
+              className="text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 transition inline-flex items-center gap-1 cursor-pointer py-1"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>
@@ -666,12 +619,15 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
         userProfile={userProfile}
       />
 
-      {/* Всплывающая карточка разбора однокоренного слова */}
-      {selectedLookupWord && (
+      {/* Всплывающая карточка разбора слова из фразы или семьи корня (R-20) */}
+      {selectedLookup && (
         <WordLookupModal
-          word={selectedLookupWord}
-          isOpen={Boolean(selectedLookupWord)}
-          onClose={() => setSelectedLookupWord(null)}
+          word={selectedLookup.word}
+          context={selectedLookup.context || undefined}
+          sentenceTranslation={selectedLookup.sentenceTranslation}
+          sentenceTranscription={selectedLookup.sentenceTranscription}
+          isOpen={Boolean(selectedLookup)}
+          onClose={() => setSelectedLookup(null)}
           userProfile={userProfile}
         />
       )}

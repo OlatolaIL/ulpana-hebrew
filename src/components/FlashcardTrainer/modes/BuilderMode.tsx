@@ -61,18 +61,18 @@ export const BuilderMode: React.FC<BuilderModeProps> = ({
   const isCursive = userProfile.fontStyle === 'cursive';
 
   return (
-    <div className="bg-white dark:bg-zinc-900 rounded-3xl p-6 border border-zinc-200 dark:border-zinc-800 shadow-lg space-y-6">
+    <div className="bg-white dark:bg-zinc-900 rounded-[28px] p-4 sm:p-6 border-2 border-zinc-200 dark:border-zinc-800 shadow-lg space-y-5">
       <div className="text-center space-y-2">
-        <span className="text-xs text-zinc-400 font-semibold">
+        <span className="text-xs text-zinc-500 dark:text-zinc-400 font-semibold">
           {hasSpaces
             ? 'Соберите фразу по буквам и пробелам:'
             : 'Соберите слово по буквам:'}
         </span>
-        <div className="text-xl font-bold text-zinc-800 dark:text-zinc-100">
+        <div className="text-2xl sm:text-3xl font-extrabold text-zinc-900 dark:text-zinc-50 leading-tight">
           {currentWord.translation}
         </div>
         {userProfile.showTranscription && getWordTranscription(currentWord) && (
-          <p className="text-xs text-blue-600 dark:text-blue-400">
+          <p className="text-base sm:text-lg font-semibold text-blue-600 dark:text-blue-400">
             [{getWordTranscription(currentWord)}]
           </p>
         )}
@@ -182,14 +182,14 @@ export const BuilderMode: React.FC<BuilderModeProps> = ({
           <button
             type="button"
             onClick={onToggleHint}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+            className={`h-10 px-3 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
               showHint
                 ? 'bg-amber-500 text-white border-amber-600 shadow-sm'
                 : 'border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60'
             }`}
             title="Показать правильный ответ"
           >
-            <HelpCircle className="w-3.5 h-3.5" />
+            <HelpCircle className="w-4 h-4" />
             <span>
               {showHint
                 ? 'Скрыть ответ'
@@ -201,10 +201,10 @@ export const BuilderMode: React.FC<BuilderModeProps> = ({
             type="button"
             disabled={builderSelected.length === 0 || builderSuccess}
             onClick={onBackspace}
-            className="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-30 transition flex items-center gap-1.5 cursor-pointer"
+            className="h-10 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-30 transition flex items-center gap-1.5 cursor-pointer"
             title="Удалить последний символ (Backspace)"
           >
-            <Delete className="w-3.5 h-3.5" />
+            <Delete className="w-4 h-4" />
             <span>Стереть</span>
           </button>
 
@@ -212,10 +212,10 @@ export const BuilderMode: React.FC<BuilderModeProps> = ({
             type="button"
             disabled={builderSelected.length === 0 || builderSuccess}
             onClick={onResetBuilder}
-            className="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-30 transition flex items-center gap-1.5 cursor-pointer"
+            className="h-10 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-30 transition flex items-center gap-1.5 cursor-pointer"
             title="Сбросить все буквы"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-4 h-4" />
             <span>Сбросить</span>
           </button>
         </div>
@@ -278,8 +278,8 @@ export const BuilderMode: React.FC<BuilderModeProps> = ({
               onClick={() => onSelectTile(tile)}
               className={`rounded-2xl font-bold shadow-sm transition active:scale-90 cursor-pointer ${
                 tile.char === ' '
-                  ? 'px-4 py-3 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-500 hover:text-white border-2 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-sm flex items-center gap-1.5'
-                  : `w-13 h-13 min-w-[50px] min-h-[50px] bg-zinc-100 dark:bg-zinc-800 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 text-2xl md:text-3xl border border-zinc-200 dark:border-zinc-700 ${
+                  ? 'px-4 h-14 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-500 hover:text-white border-2 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-sm flex items-center gap-1.5'
+                  : `w-14 h-14 min-w-[54px] min-h-[54px] bg-zinc-100 dark:bg-zinc-800 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 text-3xl border border-zinc-200 dark:border-zinc-700 ${
                       isCursive
                         ? 'font-cursive text-3xl text-blue-600 dark:text-blue-400 hover:text-white dark:hover:text-white'
                         : 'font-hebrew'

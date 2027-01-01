@@ -27,17 +27,17 @@ export const ListeningMode: React.FC<ListeningModeProps> = ({
 }) => {
   if (!currentWord) return null;
   return (
-    <div className="bg-white dark:bg-zinc-900 rounded-3xl p-6 border border-zinc-200 dark:border-zinc-800 shadow-lg space-y-6">
-      <div className="text-center py-4">
+    <div className="bg-white dark:bg-zinc-900 rounded-[28px] p-4 sm:p-6 border-2 border-zinc-200 dark:border-zinc-800 shadow-lg space-y-5">
+      <div className="text-center py-3 sm:py-5">
         <button
           onClick={() => onSpeakHebrew(currentWord.hebrew)}
-          className="w-20 h-20 mx-auto rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition cursor-pointer"
+          className="w-24 h-24 mx-auto rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition cursor-pointer"
           title="Прослушать снова"
         >
-          <Volume2 className="w-8 h-8" />
+          <Volume2 className="w-10 h-10" />
         </button>
-        <p className="text-xs text-zinc-400 mt-3">
-          Нажмите, чтобы прослушать слово еще раз
+        <p className="text-sm text-zinc-500 dark:text-zinc-400 font-medium mt-3">
+          Нажмите, чтобы прослушать слово ещё раз
         </p>
       </div>
 
@@ -49,11 +49,11 @@ export const ListeningMode: React.FC<ListeningModeProps> = ({
           const isCorrect = opt === correctOpt;
 
           let btnClass =
-            'bg-zinc-50 dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 border-zinc-200 dark:border-zinc-700';
+            'bg-zinc-50 dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100 border-zinc-200 dark:border-zinc-700';
 
           if (selectedAnswer) {
             if (isCorrect) {
-              btnClass = 'bg-emerald-600 text-white border-emerald-600 font-semibold';
+              btnClass = 'bg-emerald-600 text-white border-emerald-600 font-bold';
             } else if (isSelected) {
               btnClass = 'bg-red-600 text-white border-red-600';
             }
@@ -65,7 +65,7 @@ export const ListeningMode: React.FC<ListeningModeProps> = ({
               disabled={selectedAnswer !== null}
               onClick={() => onQuizSelect(opt)}
               dir="ltr"
-              className={`p-3.5 rounded-xl border text-sm transition cursor-pointer text-left ${btnClass}`}
+              className={`min-h-[56px] p-4 rounded-2xl border-2 text-base font-bold transition cursor-pointer text-left active:scale-[0.99] ${btnClass}`}
             >
               {opt}
             </button>
@@ -74,26 +74,26 @@ export const ListeningMode: React.FC<ListeningModeProps> = ({
       </div>
 
       {/* Навигация в режиме аудирования */}
-      <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800">
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
         <button
           type="button"
           disabled={currentIndex === 0}
           onClick={onPrevWord}
-          className="py-2 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-25 disabled:cursor-not-allowed transition flex items-center gap-1.5 cursor-pointer"
+          className="h-12 px-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 text-sm font-bold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-25 disabled:cursor-not-allowed transition flex items-center gap-1.5 cursor-pointer"
           title="Предыдущее слово"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Предыдущее слово</span>
+          <ArrowLeft className="w-4 h-4" />
+          <span>Назад</span>
         </button>
 
         <button
           type="button"
           onClick={onAdvanceNext}
-          className="py-2 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-xs font-semibold text-zinc-700 dark:text-zinc-300 transition flex items-center gap-1.5 cursor-pointer"
+          className="h-12 px-4 rounded-2xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-sm font-bold text-zinc-700 dark:text-zinc-200 transition flex items-center gap-1.5 cursor-pointer"
           title="Перейти к следующему слову"
         >
-          <span>Пропустить (далее)</span>
-          <ArrowRight className="w-3.5 h-3.5" />
+          <span>Пропустить</span>
+          <ArrowRight className="w-4 h-4" />
         </button>
       </div>
     </div>
