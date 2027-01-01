@@ -47,7 +47,7 @@ export async function seedPublications(db: Pool | null): Promise<number> {
           format = EXCLUDED.format,
           live_post_url = CASE WHEN EXCLUDED.live_post_url <> '' THEN EXCLUDED.live_post_url ELSE ulpana_publications.live_post_url END,
           status = CASE 
-            WHEN ulpana_publications.status = 'published' THEN 'published' 
+            WHEN ulpana_publications.status IN ('published', 'failed') THEN ulpana_publications.status 
             ELSE EXCLUDED.status 
           END,
           scheduled_at = CASE 

@@ -12,7 +12,7 @@ const tsCode = `export interface PublicationItem {
   date: string;
   channel: 'tiktok' | 'youtube' | 'telegram' | 'facebook' | 'instagram';
   channelAccount: string;
-  format: 'short_video' | 'video' | 'carousel' | 'post' | 'story' | 'storytelling' | 'poll';
+  format: 'short_video' | 'video' | 'carousel' | 'post' | 'story' | 'storytelling' | 'poll' | 'series';
   title: string;
   campaignTitle?: string;
   version?: string;

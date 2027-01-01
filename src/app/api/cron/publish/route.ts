@@ -53,6 +53,13 @@ async function handleCronPublish(req: NextRequest) {
     // 1.5 Автоматическая синхронизация расписания в базу данных (автопилот)
     await seedPublications(db);
 
+    // 1.6 Автоматическая разблокировка очереди: упавшие ранее задачи переводятся в failed
+    await db.query(`
+      UPDATE ulpana_publications
+      SET status = 'failed', updated_at = NOW()
+      WHERE status = 'scheduled' AND notes LIKE '%[Крон ошибка%'
+    `);
+
     const nowIso = new Date().toISOString();
     const nowMs = Date.now();
     const todayYmd = nowIso.split('T')[0];
@@ -64,19 +71,30 @@ async function handleCronPublish(req: NextRequest) {
        ORDER BY scheduled_at ASC NULLS LAST, created_at ASC`
     );
 
-    // 2.1 Точная фильтрация созревших публикаций по реальному времени (с учётом часовых поясов)
-    const dueItems = scheduledResult.rows.filter((row) => {
-      if (row.scheduled_at) {
-        const parsedMs = Date.parse(row.scheduled_at);
-        if (!isNaN(parsedMs)) {
-          return parsedMs <= nowMs;
+    // 2.1 Точная фильтрация созревших публикаций по реальному времени с балансировкой каналов
+    const channelCounts: Record<string, number> = {};
+    const dueItems = scheduledResult.rows
+      .filter((row) => {
+        if (row.scheduled_at) {
+          const parsedMs = Date.parse(row.scheduled_at);
+          if (!isNaN(parsedMs)) {
+            return parsedMs <= nowMs;
+          }
         }
-      }
-      if (row.date) {
-        return row.date <= todayYmd;
-      }
-      return false;
-    }).slice(0, 10);
+        if (row.date) {
+          return row.date <= todayYmd;
+        }
+        return false;
+      })
+      .filter((row) => {
+        // Балансировка каналов: не более 2 задач на платформу за один прогон,
+        // чтобы сбой одного канала (например Meta или TikTok) не блокировал остальные
+        const ch = row.channel || 'unknown';
+        channelCounts[ch] = (channelCounts[ch] || 0) + 1;
+        return channelCounts[ch] <= 2;
+      })
+      .slice(0, 10);
+
     if (dueItems.length === 0) {
       return NextResponse.json({
         success: true,
@@ -116,15 +134,16 @@ async function handleCronPublish(req: NextRequest) {
             livePostUrl: pubResult.livePostUrl,
           });
         } else {
-          // Log error to notes so admin sees why it failed
+          // Log error to notes and mark as failed so it does not block future queue items
           const errNote = `[Крон ошибка ${nowIso.slice(0, 16)}]: ${pubResult.error || 'Неизвестная ошибка'}`;
           await db.query(
             `UPDATE ulpana_publications
-             SET notes = CASE
-               WHEN notes IS NULL OR notes = '' THEN $2
-               ELSE notes || E'\n' || $2
-             END,
-             updated_at = NOW()
+             SET status = 'failed',
+                 notes = CASE
+                   WHEN notes IS NULL OR notes = '' THEN $2
+                   ELSE notes || E'\n' || $2
+                 END,
+                 updated_at = NOW()
              WHERE id = $1`,
             [row.id, errNote]
           );
@@ -138,6 +157,19 @@ async function handleCronPublish(req: NextRequest) {
           });
         }
       } catch (itemErr: any) {
+        const errNote = `[Крон исключение ${nowIso.slice(0, 16)}]: ${itemErr.message}`;
+        await db.query(
+          `UPDATE ulpana_publications
+           SET status = 'failed',
+               notes = CASE
+                 WHEN notes IS NULL OR notes = '' THEN $2
+                 ELSE notes || E'\n' || $2
+               END,
+               updated_at = NOW()
+           WHERE id = $1`,
+          [row.id, errNote]
+        );
+
         results.push({
           id: row.id,
           channel: row.channel,

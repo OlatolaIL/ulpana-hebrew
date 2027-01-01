@@ -62,6 +62,9 @@ const customPrivacy = privacyArg ? privacyArg.split('=')[1] : 'public';
 const fileArg = args.find(a => a.startsWith('--file='));
 const filePath = fileArg ? fileArg.split('=')[1] : null;
 
+const pubIdArg = args.find(a => a.startsWith('--pub-id='));
+const targetPubId = pubIdArg ? pubIdArg.split('=')[1] : null;
+
 // Образец аутентичного видео/Shorts для YouTube «Ульпан Алеф»
 const samplePost = {
   title: '🇮🇱 Как не впасть в ступор, когда звонит израильский курьер #Shorts',
@@ -432,25 +435,43 @@ async function main() {
         try {
           const raw = fs.readFileSync(pubPath, 'utf8');
           const publications = JSON.parse(raw);
-          const newPub = {
-            id: `pub-yt-${Date.now().toString().slice(-4)}`,
-            date: new Date().toISOString().split('T')[0],
-            channel: 'youtube',
-            channelAccount: 'Ульпан Алеф',
-            format: 'short_video',
-            title,
-            targetDeepLink: '/lessons/1/call',
-            promoCode: 'YT',
-            fullUrlWithPromo: 'https://ulpana-hebrew.vercel.app/?promo=YT',
-            livePostUrl: shortsUrl,
-            status: 'published',
-            notes: 'Автопостинг через YouTube Data API v3',
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          };
-          publications.unshift(newPub);
+          const existingIdx = targetPubId ? publications.findIndex(p => p.id === targetPubId) : -1;
+          if (existingIdx >= 0) {
+            publications[existingIdx] = {
+              ...publications[existingIdx],
+              livePostUrl: shortsUrl,
+              status: 'published',
+              notes: 'Автопостинг через YouTube Data API v3',
+              updatedAt: new Date().toISOString()
+            };
+            console.log(`✅ Публикация ${targetPubId} обновлена со статусом published!`);
+          } else {
+            const newPub = {
+              id: targetPubId || `pub-yt-${Date.now().toString().slice(-4)}`,
+              date: new Date().toISOString().split('T')[0],
+              channel: 'youtube',
+              channelAccount: 'Ульпан Алеф',
+              format: 'short_video',
+              title,
+              targetDeepLink: '/lessons/1/call',
+              promoCode: 'YT',
+              fullUrlWithPromo: 'https://ulpana-hebrew.vercel.app/?promo=YT',
+              livePostUrl: shortsUrl,
+              status: 'published',
+              notes: 'Автопостинг через YouTube Data API v3',
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString()
+            };
+            publications.unshift(newPub);
+            console.log(`✅ Публикация успешно зарегистрирована в growth/data/publications.json!`);
+          }
           fs.writeFileSync(pubPath, JSON.stringify(publications, null, 2), 'utf8');
-          console.log(`✅ Публикация успешно зарегистрирована в growth/data/publications.json!`);
+
+          const syncScript = path.join(process.cwd(), 'scripts', 'sync_marketing_publications_ts.cjs');
+          if (fs.existsSync(syncScript)) {
+            require('child_process').execSync(`node "${syncScript}"`, { stdio: 'ignore' });
+            console.log(`🔄 Синхронизировано с src/data/marketingPublicationsData.ts`);
+          }
         } catch (e) {
           console.warn('⚠️ Не удалось записать в publications.json:', e.message);
         }

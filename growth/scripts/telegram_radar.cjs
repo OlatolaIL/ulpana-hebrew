@@ -220,10 +220,8 @@ async function sendAlertToFounder(lead) {
   const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
   const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID?.trim();
 
-  // Защита от утечки в публичный канал: никогда не слать служебные алерты в @ulpana_il!
-  if (!adminChatId || adminChatId.toLowerCase() === '@ulpana_il') {
-    console.log('⚠️ TELEGRAM_ADMIN_CHAT_ID не задан или указывает на публичный канал @ulpana_il.');
-    console.log('🔒 Служебный алерт НЕ отправлен в публичный чат во избежание утечки CRM-данных. Лид сохранён в базе.');
+  if (!adminChatId) {
+    console.log('⚠️ TELEGRAM_ADMIN_CHAT_ID не задан в .env.local. Лид сохранён в базе, алерт не отправлен.');
     return;
   }
 
@@ -233,8 +231,49 @@ async function sendAlertToFounder(lead) {
     return;
   }
 
+  // Защита от утечки в публичные каналы и группы обсуждений.
+  // Жёсткий список известных заблокированных ID/юзернеймов:
+  const BLOCKED_USERNAMES = ['ulpana_il'];
+  const BLOCKED_IDS = ['-1004372754768', '-1004467735084'];
+  const normalizedTarget = adminChatId.toLowerCase().replace(/^@/, '');
+  if (BLOCKED_USERNAMES.includes(normalizedTarget) || BLOCKED_IDS.includes(adminChatId)) {
+    console.log('🔒 TELEGRAM_ADMIN_CHAT_ID совпадает с публичным каналом/группой обсуждений. Алерт заблокирован.');
+    return;
+  }
+
+  // Дополнительная защита: проверяем через Telegram API тип целевого чата.
+  // Алерт разрешён только в личный (private) диалог — никогда не в группу или канал.
+  try {
+    const chatInfoRes = await fetch(`https://api.telegram.org/bot${botToken}/getChat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: adminChatId }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (chatInfoRes.ok) {
+      const chatInfo = await chatInfoRes.json();
+      const chatType = chatInfo.result?.type;
+      if (chatType && chatType !== 'private') {
+        console.log(`🔒 TELEGRAM_ADMIN_CHAT_ID ведёт в "${chatType}" (тип: ${chatType}), а не в личный диалог.`);
+        console.log('❌ CRM-алерт категорически НЕ отправляется в группы, каналы и чаты обсуждений (R-29, DECISION_MATRIX).');
+        console.log(`💡 Укажите в TELEGRAM_ADMIN_CHAT_ID ваш личный Telegram ID (например: 123456789).`);
+        console.log(`   Узнать свой ID: откройте @userinfobot или @getmyid_bot в Telegram.`);
+        return;
+      }
+    }
+  } catch (e) {
+    // Если getChat недоступен — не блокируем, но логируем предупреждение
+    console.warn('⚠️ [Radar] Не удалось проверить тип целевого чата через getChat:', e.message);
+  }
+
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://ulpana-hebrew.vercel.app';
-  const fullDeepLink = `${appUrl}${lead.aiAnalysis.targetDeepLink}?promo=RADAR`;
+  // Нормализуем targetDeepLink: LLM иногда возвращает полный URL вместо пути
+  let deepLinkPath = lead.aiAnalysis.targetDeepLink || '/lessons/1/call';
+  if (deepLinkPath.startsWith('http://') || deepLinkPath.startsWith('https://')) {
+    try { deepLinkPath = new URL(deepLinkPath).pathname; } catch { deepLinkPath = '/lessons/1/call'; }
+  }
+  if (!deepLinkPath.startsWith('/')) deepLinkPath = '/' + deepLinkPath;
+  const fullDeepLink = `${appUrl}${deepLinkPath}?promo=RADAR`;
 
   const safeChat = String(lead.sourceChatName || 'Чат Telegram').replace(/[<>]/g, '');
   const safeAuthor = String(lead.authorName || 'Пользователь').replace(/[<>]/g, '');

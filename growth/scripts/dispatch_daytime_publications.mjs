@@ -227,6 +227,99 @@ async function publishTelegram(pub, botToken) {
   }
 }
 
+async function publishYouTube(pub, clientId, clientSecret, refreshToken) {
+  const videoObj = await resolveVideoFile(pub);
+  if (!videoObj || !fs.existsSync(videoObj.path)) {
+    throw new Error('Видеофайл не найден для YouTube');
+  }
+
+  try {
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token',
+      }),
+    });
+
+    const tokenData = await tokenRes.json();
+    if (!tokenRes.ok || !tokenData.access_token) {
+      throw new Error(`Google OAuth error: ${tokenData.error_description || JSON.stringify(tokenData)}`);
+    }
+
+    const accessToken = tokenData.access_token;
+    const stats = fs.statSync(videoObj.path);
+    const ext = path.extname(videoObj.path).toLowerCase();
+    const mimeType = ext === '.webm' ? 'video/webm' : 'video/mp4';
+
+    const metadata = {
+      snippet: {
+        title: pub.title,
+        description: pub.caption || pub.title,
+        tags: ['Shorts', 'иврит', 'ульпан', 'израиль', 'ульпан алеф'],
+        categoryId: '27',
+      },
+      status: {
+        privacyStatus: 'public',
+        selfDeclaredMadeForKids: false,
+      },
+    };
+
+    log(`📡 Инициализация загрузки на YouTube...`);
+    const initRes = await fetch(
+      'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Length': stats.size.toString(),
+          'X-Upload-Content-Type': mimeType,
+        },
+        body: JSON.stringify(metadata),
+      }
+    );
+
+    if (!initRes.ok) {
+      throw new Error(`YouTube API init upload error: ${await initRes.text()}`);
+    }
+
+    const uploadUrl = initRes.headers.get('location');
+    if (!uploadUrl) {
+      throw new Error('YouTube API не вернул Location header');
+    }
+
+    log(`📡 Загрузка видеофайла (${(stats.size / 1024 / 1024).toFixed(2)} MB) на YouTube...`);
+    const videoBuffer = fs.readFileSync(videoObj.path);
+    const uploadRes = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Length': videoBuffer.length.toString(),
+        'Content-Type': mimeType,
+      },
+      body: videoBuffer,
+    });
+
+    const videoData = await uploadRes.json();
+    if (!uploadRes.ok || !videoData.id) {
+      throw new Error(`YouTube API upload error: ${JSON.stringify(videoData)}`);
+    }
+
+    const liveUrl = `https://www.youtube.com/shorts/${videoData.id}`;
+    log(`🎉 Успешно опубликован YouTube Shorts: ${liveUrl}`);
+    return liveUrl;
+  } finally {
+    if (videoObj.isTemp && fs.existsSync(videoObj.path)) {
+      try {
+        fs.unlinkSync(videoObj.path);
+      } catch (_) {}
+    }
+  }
+}
+
 export async function run() {
   log('=====================================================');
   log('🚀 ЗАПУСК АВТОНОМНОГО ДИСПЕТЧЕРА ДНЕВНОГО ЭФИРА (13:30 IL)');
@@ -253,6 +346,13 @@ export async function run() {
     return true;
   });
 
+  // Хронологическая сортировка: сначала отправляем более ранние по расписанию посты
+  dueItems.sort((a, b) => {
+    const timeA = a.scheduledAt ? Date.parse(a.scheduledAt) : 0;
+    const timeB = b.scheduledAt ? Date.parse(b.scheduledAt) : 0;
+    return timeA - timeB;
+  });
+
   log(`📋 Найдено созревших публикаций на сегодня (${todayYmd}): ${dueItems.length}`);
   if (dueItems.length === 0) {
     log('✅ Все текущие публикации на сегодня уже отправлены или ещё не наступило время.');
@@ -263,6 +363,9 @@ export async function run() {
   const metaToken = process.env.META_ACCESS_TOKEN;
   let igUserId = process.env.IG_USER_ID;
   const tgToken = process.env.TELEGRAM_BOT_TOKEN;
+  const ytClientId = process.env.YOUTUBE_CLIENT_ID?.trim();
+  const ytClientSecret = process.env.YOUTUBE_CLIENT_SECRET?.trim();
+  const ytRefreshToken = process.env.YOUTUBE_REFRESH_TOKEN?.trim();
 
   // Автоматическое определение IG User ID, если не задан явно
   if (pageId && metaToken && !igUserId) {
@@ -307,6 +410,12 @@ export async function run() {
           continue;
         }
         liveUrl = await publishTelegram(pub, tgToken);
+      } else if (pub.channel === 'youtube') {
+        if (!ytClientId || !ytClientSecret || !ytRefreshToken) {
+          log('⚠️ Пропуск YouTube: YOUTUBE_CLIENT_ID, SECRET или REFRESH_TOKEN отсутствуют в .env.local');
+          continue;
+        }
+        liveUrl = await publishYouTube(pub, ytClientId, ytClientSecret, ytRefreshToken);
       } else {
         log(`ℹ️ Канал ${pub.channel} пока требует ручного триггера, пропускаем.`);
         continue;

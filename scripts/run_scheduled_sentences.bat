@@ -7,18 +7,11 @@ cd /d "c:\Users\azrie\Documents\antigravity\goofy-maxwell"
 if not exist "logs" mkdir "logs"
 
 rem =============================================================
-rem ШАГ 1 (ПРИОРИТЕТ): Принудительная перегенерация всех фраз с «майим»
-rem Исправляет баг: старые файлы были синтезированы без нормализации двойного йода
-rem и произносятся «маим» вместо «майим». --force-water всегда игнорирует кэш.
+rem Генерация оставшихся несгенерированных фраз (до 300/сутки).
+rem Принудительный --force-water убран (исправление "майим" уже в HEAD, коммит b3904b7b;
+rem повторный синтез нарушал R-27 Zero-Waste Quota Policy).
 rem =============================================================
-echo [%date% %time%] === ШАГ 1: Перегенерация фраз с водой (маим -> майим) === >> "logs\gemini_tts_batch.log" 2>&1
-"C:\Users\azrie\scoop\apps\nodejs-lts\current\node.exe" scripts\generate_all_gemini_sentences.cjs --force-water >> "logs\gemini_tts_batch.log" 2>&1
-echo [%date% %time%] === Завершение ШАГ 1 === >> "logs\gemini_tts_batch.log" 2>&1
-
-rem =============================================================
-rem ШАГ 2: Обычный батч до 300 фраз (оставшиеся несгенерированные)
-rem =============================================================
-echo [%date% %time%] === ШАГ 2: Обычная генерация оставшихся фраз (до 300) === >> "logs\gemini_tts_batch.log" 2>&1
+echo [%date% %time%] === Генерация оставшихся фраз (до 300) === >> "logs\gemini_tts_batch.log" 2>&1
 "C:\Users\azrie\scoop\apps\nodejs-lts\current\node.exe" scripts\generate_all_gemini_sentences.cjs --limit=300 >> "logs\gemini_tts_batch.log" 2>&1
 echo [%date% %time%] === Завершение работы батча === >> "logs\gemini_tts_batch.log" 2>&1
 echo. >> "logs\gemini_tts_batch.log" 2>&1

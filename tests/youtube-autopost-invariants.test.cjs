@@ -83,3 +83,22 @@ test('Documentation and registry integration for YouTube autoposting', () => {
   const founderDoc = fs.readFileSync(path.join(repoRoot, 'growth/FOUNDER_TODO.md'), 'utf8');
   assert.ok(founderDoc.includes('post_to_youtube.cjs'), 'FOUNDER_TODO.md must reference post_to_youtube.cjs');
 });
+
+test('R-23 & R-16: staggered_catchup_youtube.cjs exists and executes clean status and preview', () => {
+  const catchupScript = path.join(repoRoot, 'growth/scripts/staggered_catchup_youtube.cjs');
+  assert.ok(fs.existsSync(catchupScript), 'staggered_catchup_youtube.cjs must exist in growth/scripts');
+
+  const content = fs.readFileSync(catchupScript, 'utf8');
+  assert.ok(!content.includes('AIzaSy'), 'Must not contain hardcoded Google API keys');
+  assert.ok(!content.includes('GOCSPX-'), 'Must not contain hardcoded OAuth client secrets');
+  assert.ok(content.includes('process.env.YOUTUBE_CLIENT_ID'), 'Must read client ID from env');
+
+  const statusRes = spawnSync('node', [catchupScript, '--status'], { cwd: repoRoot, encoding: 'utf8' });
+  assert.strictEqual(statusRes.status, 0, `Status must exit with 0: ${statusRes.stderr}`);
+  assert.ok(statusRes.stdout.includes('СТАТУС ОЧЕРЕДИ ДОГОНЯЮЩИХ ПУБЛИКАЦИЙ'), 'Stdout must show status header');
+
+  const prevRes = spawnSync('node', [catchupScript, '--preview'], { cwd: repoRoot, encoding: 'utf8' });
+  assert.strictEqual(prevRes.status, 0, `Preview must exit with 0: ${prevRes.stderr}`);
+  assert.ok(prevRes.stdout.includes('ПЛАН СТУПЕНЧАТОЙ ПУБЛИКАЦИИ С ИНТЕРВАЛОМ'), 'Stdout must show preview header');
+});
+
