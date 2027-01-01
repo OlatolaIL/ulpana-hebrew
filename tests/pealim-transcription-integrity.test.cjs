@@ -133,3 +133,79 @@ test('verbConjugations/database.ts preserves modern ktiv male homonyms and peali
   }
 });
 
+test('R-08: לומר top-3 rootFamily words are semantically relevant (not loanwords אָמִיר / אֶמִירוּת)', () => {
+  const dict = JSON.parse(fs.readFileSync(dictPath, 'utf8'));
+  const lomar = dict['לומר'];
+  assert.ok(lomar && Array.isArray(lomar.rootFamily), 'לומר must have rootFamily in master dictionary');
+  const top3Dict = lomar.rootFamily.filter((w) => w.partOfSpeech !== 'verb').slice(0, 3).map((w) => w.hebrewPlain);
+  assert.deepEqual(top3Dict, ['אמור', 'כלומר', 'מאמר']);
+
+  const dbContent = fs.readFileSync(dbPath, 'utf8');
+  const lomarBlock = dbContent.match(/^  "לומר": \{[\s\S]*?^  \},/m);
+  assert.ok(lomarBlock, 'Key "לומר" must exist in database.ts');
+  const rfMatch = lomarBlock[0].match(/rootFamily: (\[[\s\S]*?\])/);
+  assert.ok(rfMatch, 'לומר must have rootFamily in database.ts');
+  const rfDb = JSON.parse(rfMatch[1]);
+  const top3Db = rfDb.filter((w) => w.partOfSpeech !== 'verb').slice(0, 3).map((w) => w.hebrewPlain);
+  assert.deepEqual(top3Db, ['אמור', 'כלומר', 'מאמר']);
+});
+
+test('R-08: Core verb deck rootFamily has no parser junk, Spanish text, or dupes and promotes primary words', () => {
+  const dbContent = fs.readFileSync(dbPath, 'utf8');
+  assert.ok(!dbContent.includes('extradición'), 'database.ts must not contain Spanish text "extradición"');
+
+  const getRf = (key) => {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const block = dbContent.match(new RegExp(`^  "${escaped}": \\{[\\s\\S]*?^  \\},`, 'm'));
+    assert.ok(block, `Key "${key}" must exist in database.ts`);
+    const rfMatch = block[0].match(/rootFamily: (\[[\s\S]*?\])/);
+    assert.ok(rfMatch, `Key "${key}" must have rootFamily in database.ts`);
+    return JSON.parse(rfMatch[1]);
+  };
+
+  // Top-1 curated words check
+  const expectedFirst = [
+    ['לעבוד', 'עבודה'],
+    ['להתלונן', 'תלונה'],
+    ['להתפלל', 'תפילה'],
+    ['לקבל', 'קבלה'],
+    ['לישון', 'שינה'],
+    ['לנוח', 'מנוחה'],
+    ['לספר', 'סיפור'],
+    ['לשאול', 'שאלה'],
+    ['לנסוע', 'נסיעה'],
+    ['להבין', 'הבנה'],
+    ['לקום', 'מקום'],
+    ['לשבת', 'ישיבה'],
+    ['לשלם', 'תשלום'],
+    ['לדבר', 'דיבור'],
+    ['לגור', 'דירה'],
+    ['למכור', 'מכירה'],
+    ['לרוץ', 'ריצה'],
+    ['לשנות', 'שינוי'],
+    ['לנסות', 'ניסיון'],
+    ['להיכנס', 'כניסה'],
+    ['להיפרד', 'פרידה'],
+    ['לסגור', 'סגור'],
+    ['לפתוח', 'פתוח'],
+    ['לשמור', 'שמירה'],
+    ['להתקשר', 'קשר'],
+    ['לעבור', 'מעבר'],
+    ['לקנות', 'קנייה'],
+  ];
+
+  for (const [verb, expectedTop1] of expectedFirst) {
+    const rf = getRf(verb);
+    const nonVerbs = rf.filter((w) => w.partOfSpeech !== 'verb');
+    assert.equal(nonVerbs[0]?.hebrewPlain, expectedTop1, `${verb} top-1 non-verb should be ${expectedTop1}, got ${nonVerbs[0]?.hebrewPlain}`);
+    const plains = rf.map((w) => w.hebrewPlain);
+    assert.equal(new Set(plains).size, plains.length, `${verb} rootFamily must not have duplicates`);
+  }
+
+  // Parser junk must be absent
+  assert.ok(!getRf('לעבור').some((w) => w.hebrewPlain === 'אוניברסיטה'), 'לעבור must not include אוניברסיטה');
+  assert.ok(!getRf('לטוס').some((w) => w.hebrewPlain === 'רימון'), 'לטוס must not include רימון');
+  assert.ok(!getRf('להתלונן').some((w) => w.hebrewPlain === 'מלונה'), 'להתלונן must not include מלונה');
+  assert.ok(!getRf('להתפלל').some((w) => w.hebrewPlain === 'פלילי'), 'להתפלל must not include פלילי');
+});
+

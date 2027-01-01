@@ -584,6 +584,59 @@ function normalizeTranscriptionSpaces(save = true) {
   return fixedCount;
 }
 
+const RARE_ROOT_TAG_RE = /\((?:архаич|библ|устар|редк|поэт|лит|книжн|мишн|талм|каббал|галахич)\.?/i;
+const DOMAIN_ROOT_TAG_RE = /\((?:мед|физ|мат|юрид|зоол|бот|хим|воен|полит|религ|техн|жарг|анат|геогр|экол|муз|астр|био|информ|лингв|филос|архит|морск|авиа|ирон|груб|вульг|табу|шутл|канц|разг|компьютерн)\.?/i;
+const OBSCURE_ROOT_WORD_RE = /\b(эмир|эмират|конура|шпионаж|конфискация|экстрадиция|extradición|rendición|поминки|запор|воспаление|параллелограмм|святая святых|наркотическая зависимость)\b/i;
+
+function dedupAndRankRootFamily(rawList, masterDict, isCurated) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  const byPlain = new Map();
+
+  for (const raw of rawList) {
+    if (!raw || !raw.hebrew) continue;
+    const plain = (raw.hebrewPlain || stripNikkud(raw.hebrew)).trim();
+    if (!plain) continue;
+    if (!byPlain.has(plain)) {
+      byPlain.set(plain, raw);
+    } else {
+      const prev = byPlain.get(plain);
+      const prevHasCyr = /[а-яё]/i.test(prev.translation || '');
+      const curHasCyr = /[а-яё]/i.test(raw.translation || '');
+      const prevBad = OBSCURE_ROOT_WORD_RE.test(prev.translation || '') || /каньон/i.test(prev.translation || '');
+      const curBad = OBSCURE_ROOT_WORD_RE.test(raw.translation || '') || /каньон/i.test(raw.translation || '');
+      if ((!prevHasCyr && curHasCyr) || (prevBad && !curBad)) {
+        byPlain.set(plain, raw);
+      }
+    }
+  }
+
+  const deduped = [...byPlain.values()];
+  if (isCurated) return deduped;
+
+  const scoreItem = (item) => {
+    const tr = (item.translation || '').trim();
+    const plain = (item.hebrewPlain || stripNikkud(item.hebrew)).trim();
+    let score = 0;
+    const dictEntry = masterDict[plain];
+    if (dictEntry && dictEntry.audio) score += 3;
+    if (dictEntry && dictEntry.courseTranslation) score += 2;
+    if (/[а-яё]/i.test(tr)) score += 2;
+    if (item.partOfSpeech === 'noun' || item.partOfSpeech === 'adjective') score += 2;
+    if (tr.length > 0 && tr.length <= 45 && !tr.includes('(')) score += 1;
+    if (plain.includes(' ')) score -= 2;
+    if (!tr) score -= 4;
+    if (RARE_ROOT_TAG_RE.test(tr)) score -= 5;
+    if (DOMAIN_ROOT_TAG_RE.test(tr)) score -= 3;
+    if (OBSCURE_ROOT_WORD_RE.test(tr)) score -= 5;
+    return score;
+  };
+
+  return deduped
+    .map((item, idx) => ({ item, idx, score: scoreItem(item) }))
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .map((x) => x.item);
+}
+
 function syncVerbDatabase() {
   normalizeTranscriptionSpaces(true);
   const dbPath = path.join(repoRoot, 'src/lib/verbConjugations/database.ts');
@@ -596,6 +649,8 @@ function syncVerbDatabase() {
   const entries = [];
   for (const [k, v] of Object.entries(masterDict)) {
     if (v.conjugation && v.conjugation.present && v.conjugation.present.length > 0) {
+      const rawRf = (v.rootFamily && v.rootFamily.length > 0) ? v.rootFamily : (v.conjugation.rootFamily || []);
+      const rankedRf = dedupAndRankRootFamily(rawRf, masterDict, Boolean(v.rootFamilyCurated));
       const conj = {
         infinitive: v.conjugation.infinitive || {
           hebrew: v.hebrew,
@@ -609,7 +664,7 @@ function syncVerbDatabase() {
         future: v.conjugation.future || [],
         imperative: v.conjugation.imperative || [],
         ...(v.pealimPath ? { pealimPath: v.pealimPath } : {}),
-        rootFamily: (v.rootFamily && v.rootFamily.length > 0) ? v.rootFamily : (v.conjugation.rootFamily || []),
+        rootFamily: rankedRf,
       };
       const infHeb = conj.infinitive && conj.infinitive.hebrew ? conj.infinitive.hebrew : '';
       const infNfc = infHeb.normalize('NFC');
