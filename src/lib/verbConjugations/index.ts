@@ -105,13 +105,17 @@ export function getRootFamilyWords(
  */
 export function findOfflineVerbConjugation(query: string): VerbConjugation | null {
   if (!query) return null;
+  const rawNfc = query.trim().normalize('NFC').replace(/["'״׳\-–—]/g, '');
   const clean = stripNikkud(query.trim().toLowerCase()).replace(/["'״׳\-–—]/g, '');
   if (!clean) return null;
 
   let matchedVerb: VerbConjugation | null = null;
 
-  // 1. Прямой поиск по ключу инфинитива
-  if (VERB_CONJUGATIONS_DATABASE[clean]) {
+  // 0. Приоритет точного огласованного совпадения (исключает коллизии омографов вроде לָשֶׁבֶת vs לִשְׁבֹּת)
+  if (rawNfc && rawNfc !== clean && VERB_CONJUGATIONS_DATABASE[rawNfc]) {
+    matchedVerb = VERB_CONJUGATIONS_DATABASE[rawNfc];
+  } else if (VERB_CONJUGATIONS_DATABASE[clean]) {
+    // 1. Прямой поиск по ключу инфинитива
     matchedVerb = VERB_CONJUGATIONS_DATABASE[clean];
   } else if (!clean.startsWith('ל') && VERB_CONJUGATIONS_DATABASE['ל' + clean]) {
     // 1b. Поиск без начальной 'ל' (например 'חפש' -> 'לחפש')

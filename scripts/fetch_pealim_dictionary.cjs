@@ -321,7 +321,14 @@ function parsePealimHtml(html, dictPath) {
         if (hebM) {
           const fHeb = cleanText(hebM[1]).replace(/&rlm;/g, '').replace(/!/g, '').trim();
           const fTrans = trM ? pealimTransToCyrillic(trM[1]) : '';
-          const entry = { pronoun, hebrew: fHeb, transcription: fTrans, translation: '' };
+          const cellAudioM = cellHtml.match(/class="audio-play"[^>]*data-audio="([^"]+)"/i);
+          const entry = {
+            pronoun,
+            hebrew: fHeb,
+            transcription: fTrans,
+            translation: '',
+            ...(cellAudioM ? { audio: cellAudioM[1] } : {}),
+          };
 
           if (id.startsWith('AP-')) present.push(entry);
           else if (id.startsWith('PERF-')) past.push(entry);
@@ -583,6 +590,10 @@ function syncVerbDatabase() {
   const masterDict = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
 
   const verbsMap = new Map();
+  const infPlainOwners = new Map(); // infPlain -> Set of normalized vocalized infinitives
+  const collidingVerbs = []; // { infNfc, conj } for homonym disambiguation
+
+  const entries = [];
   for (const [k, v] of Object.entries(masterDict)) {
     if (v.conjugation && v.conjugation.present && v.conjugation.present.length > 0) {
       const conj = {
@@ -597,19 +608,50 @@ function syncVerbDatabase() {
         past: v.conjugation.past || [],
         future: v.conjugation.future || [],
         imperative: v.conjugation.imperative || [],
+        ...(v.pealimPath ? { pealimPath: v.pealimPath } : {}),
         rootFamily: (v.rootFamily && v.rootFamily.length > 0) ? v.rootFamily : (v.conjugation.rootFamily || []),
       };
-
-      // Always index by clean infinitive
-      if (conj.infinitive && conj.infinitive.hebrew) {
-        const infPlain = stripNikkud(conj.infinitive.hebrew);
-        if (infPlain) verbsMap.set(infPlain, conj);
+      const infHeb = conj.infinitive && conj.infinitive.hebrew ? conj.infinitive.hebrew : '';
+      const infNfc = infHeb.normalize('NFC');
+      const infPlain = stripNikkud(infHeb);
+      const isCanonicalKey = !k.includes(' ') && k.startsWith('ל') && v.hebrewPlain === k;
+      entries.push({ k, v, conj, infNfc, infPlain, isCanonicalKey });
+      if (infPlain && infNfc) {
+        if (!infPlainOwners.has(infPlain)) infPlainOwners.set(infPlain, new Set());
+        infPlainOwners.get(infPlain).add(infNfc);
       }
+    }
+  }
 
-      // Also index by single-word key if it's a verb infinitive starting with 'ל'
-      if (!k.includes(' ') && k.startsWith('ל')) {
-        verbsMap.set(k, conj);
-      }
+  // Проход 1: Приоритет точных однословных ключей современного כתיב מלא
+  // (не даёт омонимам с ктив хасер вроде לִשְׁבֹּת перезаписать לָשֶׁבֶת под ключом "לשבת")
+  for (const { k, conj, infNfc, infPlain, isCanonicalKey } of entries) {
+    if (isCanonicalKey) {
+      verbsMap.set(k, conj);
+    }
+    if (infPlain && infPlainOwners.get(infPlain)?.size > 1 && infNfc) {
+      collidingVerbs.push({ infNfc, conj });
+    }
+  }
+
+  // Проход 2: Прочие однословные инфинитивы, начинающиеся с 'ל' (только если ключ ещё свободен)
+  for (const { k, conj } of entries) {
+    if (!k.includes(' ') && k.startsWith('ל') && !verbsMap.has(k)) {
+      verbsMap.set(k, conj);
+    }
+  }
+
+  // Проход 3: Фолбэк по неогласованному инфинитиву infPlain (строго без перезаписи существующих ключей!)
+  for (const { conj, infPlain } of entries) {
+    if (infPlain && !verbsMap.has(infPlain)) {
+      verbsMap.set(infPlain, conj);
+    }
+  }
+
+  // Проход 4: Точные огласованные ключи ТОЛЬКО для коллизий омографов (לָשֶׁבֶת vs לִשְׁבֹּת и т.п.)
+  for (const { infNfc, conj } of collidingVerbs) {
+    if (!verbsMap.has(infNfc)) {
+      verbsMap.set(infNfc, conj);
     }
   }
 
@@ -638,6 +680,9 @@ export const VERB_CONJUGATIONS_DATABASE: Record<string, VerbConjugation> = {\n`;
     out += `    past: ${formatList(conj.past)},\n`;
     out += `    future: ${formatList(conj.future)},\n`;
     out += `    imperative: ${formatList(conj.imperative)},\n`;
+    if (conj.pealimPath) {
+      out += `    pealimPath: ${JSON.stringify(conj.pealimPath)},\n`;
+    }
     out += `    rootFamily: ${formatList(conj.rootFamily)}\n`;
     out += `  },\n`;
   }

@@ -678,7 +678,13 @@ export function getStudioAudioForWord(word: string): string | null {
  */
 export function speakHebrew(
   text: string,
-  options: { rate?: number; pitch?: number; gender?: 'male' | 'female'; preferStudioAudio?: boolean } = {}
+  options: {
+    rate?: number;
+    pitch?: number;
+    gender?: 'male' | 'female';
+    preferStudioAudio?: boolean;
+    audioUrl?: string;
+  } = {}
 ): Promise<void> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined') {
@@ -903,12 +909,17 @@ export function speakHebrew(
       }
     };
 
-    // 2. Проверяем наличие студийного аудио для одиночных слов или предгенерированных предложений со сленгом (R-24)
+    // 2. Проверяем наличие студийного аудио (явный URL формы Pealim, одиночное слово или предгенерированное предложение) (R-24)
     if (options.preferStudioAudio !== false && typeof Audio !== 'undefined') {
+      const explicitUrl =
+        options.audioUrl &&
+        (/^https:\/\/audio\.pealim\.com\/v0\//i.test(options.audioUrl) || options.audioUrl.startsWith('/audio/'))
+          ? options.audioUrl
+          : null;
       const cleanWord = stripNikkud(text).trim();
-      const studioWordAudioUrl = !cleanWord.includes(' ') ? getStudioAudioForWord(text) : null;
-      const curatedSentenceAudioUrl = !studioWordAudioUrl ? getCuratedSentenceAudio(text, gender) : null;
-      const targetAudioUrl = studioWordAudioUrl || curatedSentenceAudioUrl;
+      const studioWordAudioUrl = !explicitUrl && !cleanWord.includes(' ') ? getStudioAudioForWord(text) : null;
+      const curatedSentenceAudioUrl = !explicitUrl && !studioWordAudioUrl ? getCuratedSentenceAudio(text, gender) : null;
+      const targetAudioUrl = explicitUrl || studioWordAudioUrl || curatedSentenceAudioUrl;
 
       if (targetAudioUrl) {
         let isStudioEnded = false;

@@ -513,6 +513,7 @@ export interface ConjugationForm {
   hebrew: string; // "רוֹצֶה"
   transcription: string; // "роцé"
   translation: string; // "хочу / хочет (м.р.)"
+  audio?: string; // URL студийной записи Pealim для конкретной формы
 }
 
 export interface RootRelatedWord {
@@ -586,6 +587,7 @@ export interface VerbConjugation {
   imperative?: ConjugationForm[];
   passiveInfinitive?: string;
   notes?: string;
+  pealimPath?: string; // e.g. "/ru/dict/9-lashevet/" (для загрузки студийного аудио форм)
   rootFamily?: RootRelatedWord[];
 }
 

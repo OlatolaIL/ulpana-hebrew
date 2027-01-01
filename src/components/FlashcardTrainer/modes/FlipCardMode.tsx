@@ -400,9 +400,10 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
               <VerbTriadBlock
                 triad={triad}
                 showNikkud={userProfile.showNikkud}
+                speechRate={userProfile.speechRate || 1.0}
                 onSpeakHebrew={onSpeakHebrew}
                 onOpenPealim={() => onOpenPealim(currentWord)}
-                onSelectRelatedWord={(rw) => setSelectedLookupWord(rw.hebrewPlain || rw.hebrew)}
+                onSelectRelatedWord={(rw) => setSelectedLookupWord(rw.hebrew || rw.hebrewPlain)}
               />
             ) : (
               <>
@@ -513,9 +514,10 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
               <VerbTriadBlock
                 triad={triad}
                 showNikkud={userProfile.showNikkud}
+                speechRate={userProfile.speechRate || 1.0}
                 onSpeakHebrew={onSpeakHebrew}
                 onOpenPealim={() => onOpenPealim(currentWord)}
-                onSelectRelatedWord={(rw) => setSelectedLookupWord(rw.hebrewPlain || rw.hebrew)}
+                onSelectRelatedWord={(rw) => setSelectedLookupWord(rw.hebrew || rw.hebrewPlain)}
               />
             ) : (
               <>

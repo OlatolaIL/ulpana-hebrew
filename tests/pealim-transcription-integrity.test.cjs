@@ -90,3 +90,46 @@ test('fetch_pealim_dictionary.cjs parses new Pealim HTML strings without inserti
   }
 });
 
+test('verbConjugations/database.ts preserves modern ktiv male homonyms and pealimPath', () => {
+  assert.ok(fs.existsSync(dbPath), 'database.ts must exist');
+  const content = fs.readFileSync(dbPath, 'utf8');
+
+  const mustMatch = [
+    ['לשבת', 'לָשֶׁבֶת', 'יוֹשֵׁב', '/ru/dict/9-lashevet/'],
+    ['לשבות', 'לִשְׁבֹּת', 'שׁוֹבֵת', '/ru/dict/2139-lishbot/'],
+    ['לשלם', 'לְשַׁלֵּם', 'מְשַׁלֵּם'],
+    ['לקבל', 'לְקַבֵּל', 'מְקַבֵּל'],
+    ['לבשל', 'לְבַשֵּׁל', 'מְבַשֵּׁל'],
+    ['לשחק', 'לְשַׂחֵק', 'מְשַׂחֵק'],
+    ['לספר', 'לְסַפֵּר', 'מְסַפֵּר'],
+    ['לספור', 'לִסְפֹּר', 'סוֹפֵר'],
+    ['לחשוב', 'לַחְשֹׁב', 'חוֹשֵׁב'],
+    ['לחשב', 'לְחַשֵּׁב', 'מְחַשֵּׁב'],
+    ['לשמור', 'לִשְׁמֹר', 'שׁוֹמֵר'],
+    ['ללמוד', 'לִלְמֹד', 'לוֹמֵד'],
+    ['לפתוח', 'לִפְתֹּחַ', 'פּוֹתֵחַ'],
+    ['לשמוח', 'לִשְׂמֹחַ', 'שָׂמֵחַ'],
+  ];
+
+  for (const [key, expectedInf, expectedPresent, expectedPath] of mustMatch) {
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const blockMatch = content.match(new RegExp(`^  "${escapedKey}": \\{[\\s\\S]*?^  \\},`, 'm'));
+    assert.ok(blockMatch, `Key "${key}" must exist in database.ts`);
+    const block = blockMatch[0];
+    assert.ok(
+      block.includes(`"hebrew":${JSON.stringify(expectedInf)}`),
+      `Key "${key}" must point to infinitive ${expectedInf}, got: ${block.slice(0, 180)}`
+    );
+    assert.ok(
+      block.includes(`"hebrew":${JSON.stringify(expectedPresent)}`),
+      `Key "${key}" must contain present form ${expectedPresent}`
+    );
+    if (expectedPath) {
+      assert.ok(
+        block.includes(`pealimPath: ${JSON.stringify(expectedPath)}`),
+        `Key "${key}" must include pealimPath ${expectedPath}`
+      );
+    }
+  }
+});
+

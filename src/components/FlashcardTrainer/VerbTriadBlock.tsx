@@ -3,10 +3,13 @@ import { Volume2, Sparkles } from 'lucide-react';
 import { VerbTriadInfo } from '@/lib/verbTriad';
 import { RootRelatedWord } from '@/types';
 import { stripNikkud } from '@/lib/transcription';
+import { speakHebrew } from '@/lib/speech';
+import { usePealimAudio, resolvePealimFormAudioUrl } from '@/lib/pealimAudio';
 
 interface VerbTriadBlockProps {
   triad: VerbTriadInfo;
   showNikkud?: boolean;
+  speechRate?: number;
   onSpeakHebrew: (text: string) => void;
   onOpenPealim?: () => void;
   onSelectRelatedWord?: (word: RootRelatedWord) => void;
@@ -15,10 +18,21 @@ interface VerbTriadBlockProps {
 export const VerbTriadBlock: React.FC<VerbTriadBlockProps> = ({
   triad,
   showNikkud = true,
+  speechRate = 1.0,
   onSpeakHebrew,
   onOpenPealim,
   onSelectRelatedWord,
 }) => {
+  const pealimAudio = usePealimAudio(triad.conjugation?.pealimPath);
+
+  const speakFormWithPealim = (text: string, cellId?: string) => {
+    const audioUrl = resolvePealimFormAudioUrl(pealimAudio, text, cellId);
+    if (audioUrl) {
+      speakHebrew(text, { rate: speechRate, audioUrl });
+      return;
+    }
+    onSpeakHebrew(text);
+  };
   return (
     <div
       onClick={(e) => e.stopPropagation()}
@@ -72,7 +86,7 @@ export const VerbTriadBlock: React.FC<VerbTriadBlockProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onSpeakHebrew(triad.presentMasc.hebrew);
+              speakFormWithPealim(triad.presentMasc.hebrew, 'AP-ms');
             }}
             className="mt-1 p-1 mx-auto rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition cursor-pointer"
             title="Озвучить настоящее время"
@@ -101,7 +115,7 @@ export const VerbTriadBlock: React.FC<VerbTriadBlockProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onSpeakHebrew(triad.pastHe.hebrew);
+              speakFormWithPealim(triad.pastHe.hebrew, 'PERF-3ms');
             }}
             className="mt-1 p-1 mx-auto rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition cursor-pointer"
             title="Озвучить прошедшее время"
@@ -120,11 +134,24 @@ export const VerbTriadBlock: React.FC<VerbTriadBlockProps> = ({
               {triad.prepositionInfo.ruleRu}
             </strong>
           </span>
-          <span
-            dir="rtl"
-            className="font-hebrew font-bold text-zinc-800 dark:text-zinc-200"
-          >
-            {showNikkud ? triad.prepositionInfo.exampleHe : stripNikkud(triad.prepositionInfo.exampleHe)} ({triad.prepositionInfo.exampleRu})
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              dir="rtl"
+              className="font-hebrew font-bold text-zinc-800 dark:text-zinc-200"
+            >
+              {showNikkud ? triad.prepositionInfo.exampleHe : stripNikkud(triad.prepositionInfo.exampleHe)} ({triad.prepositionInfo.exampleRu})
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSpeakHebrew(triad.prepositionInfo!.exampleHe);
+              }}
+              className="p-1 rounded-lg text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition cursor-pointer shrink-0"
+              title="Озвучить пример управления"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+            </button>
           </span>
         </div>
       )}
@@ -141,30 +168,45 @@ export const VerbTriadBlock: React.FC<VerbTriadBlockProps> = ({
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
             {triad.relatedWords.map((rw, idx) => (
-              <button
+              <div
                 key={`rw-${idx}-${rw.hebrew}`}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (onSelectRelatedWord) {
-                    onSelectRelatedWord(rw);
-                  } else {
-                    onSpeakHebrew(rw.hebrew);
-                  }
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/95 dark:bg-zinc-800/90 hover:bg-blue-50 dark:hover:bg-blue-900/40 border border-blue-200/80 dark:border-blue-800/60 text-xs font-semibold shadow-2xs transition active:scale-95 cursor-pointer group"
-                title={`Открыть карточку слова: ${rw.translation}`}
+                className="inline-flex items-center rounded-xl bg-white/95 dark:bg-zinc-800/90 hover:bg-blue-50 dark:hover:bg-blue-900/40 border border-blue-200/80 dark:border-blue-800/60 shadow-2xs transition group"
               >
-                <span
-                  dir="rtl"
-                  className="font-hebrew font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-blue-600 dark:group-hover:text-blue-400"
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (onSelectRelatedWord) {
+                      onSelectRelatedWord(rw);
+                    } else {
+                      speakFormWithPealim(rw.hebrew);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 text-xs font-semibold cursor-pointer"
+                  title={`Открыть карточку слова: ${rw.translation}`}
                 >
-                  {showNikkud ? rw.hebrew : (rw.hebrewPlain || stripNikkud(rw.hebrew))}
-                </span>
-                <span className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate max-w-[120px]">
-                  · {rw.translation}
-                </span>
-              </button>
+                  <span
+                    dir="rtl"
+                    className="font-hebrew font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-blue-600 dark:group-hover:text-blue-400"
+                  >
+                    {showNikkud ? rw.hebrew : (rw.hebrewPlain || stripNikkud(rw.hebrew))}
+                  </span>
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate max-w-[120px]">
+                    · {rw.translation}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    speakFormWithPealim(rw.hebrew);
+                  }}
+                  className="p-1 pr-2 rounded-r-xl text-blue-600 dark:text-blue-400 hover:bg-blue-100/70 dark:hover:bg-blue-900/50 transition cursor-pointer shrink-0"
+                  title={`Озвучить: ${rw.translation}`}
+                >
+                  <Volume2 className="w-3 h-3" />
+                </button>
+              </div>
             ))}
           </div>
         </div>

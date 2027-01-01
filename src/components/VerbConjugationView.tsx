@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { VerbConjugation, UserProfile, Word, RootRelatedWord, ConjugationForm } from '@/types';
 import { speakHebrew } from '@/lib/speech';
+import { usePealimAudio, resolvePealimFormAudioUrl } from '@/lib/pealimAudio';
 import { stripNikkud } from '@/lib/transcription';
 import { isWordInPersonalDict, addWordToPersonalDict } from '@/lib/storage';
 
@@ -31,6 +32,39 @@ interface VerbConjugationViewProps {
 
 type TenseTab = 'all' | 'present' | 'past' | 'future' | 'rootFamily';
 
+// Маппинг внутренних ключей ячеек компонента в ID ячеек таблицы Pealim
+const CELL_KEY_TO_PEALIM_ID: Record<string, string> = {
+  pres_ms: 'AP-ms',
+  pres_fs: 'AP-fs',
+  pres_mp: 'AP-mp',
+  pres_fp: 'AP-fp',
+  past_1s: 'PERF-1s',
+  past_1p: 'PERF-1p',
+  past_2ms: 'PERF-2ms',
+  past_2fs: 'PERF-2fs',
+  past_2mp: 'PERF-2mp',
+  past_2p: 'PERF-2mp',
+  past_2fp: 'PERF-2fp',
+  past_3ms: 'PERF-3ms',
+  past_3fs: 'PERF-3fs',
+  past_3p: 'PERF-3p',
+  fut_1s: 'IMPF-1s',
+  fut_1p: 'IMPF-1p',
+  fut_2ms: 'IMPF-2ms',
+  fut_2fs: 'IMPF-2fs',
+  fut_2mp: 'IMPF-2mp',
+  fut_2p: 'IMPF-2mp',
+  fut_2fp: 'IMPF-2fp',
+  fut_3ms: 'IMPF-3ms',
+  fut_3fs: 'IMPF-3fs',
+  fut_3mp: 'IMPF-3mp',
+  fut_3p: 'IMPF-3mp',
+  fut_3fp: 'IMPF-3fp',
+  imp_ms: 'IMP-2ms',
+  imp_fs: 'IMP-2fs',
+  imp_p: 'IMP-2mp',
+};
+
 export const VerbConjugationView: React.FC<VerbConjugationViewProps> = ({
   conjugation,
   userProfile,
@@ -41,6 +75,7 @@ export const VerbConjugationView: React.FC<VerbConjugationViewProps> = ({
   const [activeTab, setActiveTab] = useState<TenseTab>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [speakingForm, setSpeakingForm] = useState<string | null>(null);
+  const pealimAudio = usePealimAudio(conjugation.pealimPath);
   const [expandedForm, setExpandedForm] = useState<{
     form: ConjugationForm;
     cellKey: string;
@@ -71,9 +106,14 @@ export const VerbConjugationView: React.FC<VerbConjugationViewProps> = ({
 
   const isCursive = userProfile.fontStyle === 'cursive';
 
-  const handleSpeak = (text: string, idKey?: string) => {
+  const handleSpeak = (text: string, idKey?: string, explicitAudio?: string) => {
     if (idKey) setSpeakingForm(idKey);
-    speakHebrew(text, { rate: userProfile.speechRate || 1.0 });
+    const cellId = idKey === 'inf' ? 'inf' : idKey ? CELL_KEY_TO_PEALIM_ID[idKey] : undefined;
+    const audioUrl = resolvePealimFormAudioUrl(pealimAudio, text, cellId, explicitAudio);
+    speakHebrew(text, {
+      rate: userProfile.speechRate || 1.0,
+      ...(audioUrl ? { audioUrl } : {}),
+    });
     setTimeout(() => {
       setSpeakingForm(null);
     }, 1200);
@@ -203,7 +243,7 @@ export const VerbConjugationView: React.FC<VerbConjugationViewProps> = ({
     return (
       <div
         onClick={() => {
-          handleSpeak(form.hebrew, cellKey);
+          handleSpeak(form.hebrew, cellKey, form.audio);
           setExpandedForm({ form, cellKey, pronounLabel, hebrewPronoun, tenseName });
         }}
         className="group relative flex flex-col justify-between p-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 hover:border-blue-500 dark:hover:border-blue-400 hover:shadow-md transition-all cursor-pointer select-text active:scale-[0.98] shadow-sm"
@@ -227,7 +267,7 @@ export const VerbConjugationView: React.FC<VerbConjugationViewProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                handleSpeak(form.hebrew, cellKey);
+                handleSpeak(form.hebrew, cellKey, form.audio);
               }}
               className={`p-1 rounded-lg transition ${
                 isSpeaking
@@ -787,7 +827,7 @@ export const VerbConjugationView: React.FC<VerbConjugationViewProps> = ({
             <div className="flex items-center gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => handleSpeak(expandedForm.form.hebrew, expandedForm.cellKey)}
+                onClick={() => handleSpeak(expandedForm.form.hebrew, expandedForm.cellKey, expandedForm.form.audio)}
                 className="flex-1 py-3.5 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
               >
                 <Volume2 className="w-4 h-4" />
