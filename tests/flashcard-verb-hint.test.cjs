@@ -40,7 +40,9 @@ test('1. ComplexVerbHintBlock renders tense switchers and play button for verbs 
   assert.ok(html.includes('Подсказка:'), 'Should render hint label');
   assert.ok(html.includes('Наст.'), 'Should render present tense button');
   assert.ok(html.includes('Прош.'), 'Should render past tense button');
-  assert.ok(html.includes('Воспроизвести фразу'), 'Should render play phrase button');
+  assert.ok(html.includes('Воспроизвести фразу: настоящее время'), 'Present button should trigger playback');
+  assert.ok(html.includes('Воспроизвести фразу: прошедшее время'), 'Past button should trigger playback');
+  assert.ok(!html.includes('<span>Воспроизвести фразу</span>'), 'Should not render redundant third play button');
   // In front mode (isFlipped=false), Hebrew sentence text should NOT be spoiled
   assert.ok(!html.includes('אֲנִי רוֹצֶה מַיִם קָרִים'), 'Should not reveal Hebrew sentence text before flip');
 });
@@ -120,7 +122,8 @@ test('4. FlipCardMode renders ComplexVerbHintBlock and preserves the infinitive 
   assert.ok(html.includes('Подсказка:'), 'Should render hint button');
   assert.ok(html.includes('Наст.'), 'Should render present button');
   assert.ok(html.includes('Прош.'), 'Should render past button');
-  assert.ok(html.includes('Воспроизвести фразу'), 'Should render play phrase button');
+  assert.ok(html.includes('Воспроизвести фразу: настоящее время'), 'Should play on present tap');
+  assert.ok(html.includes('Воспроизвести фразу: прошедшее время'), 'Should play on past tap');
 });
 
 test('5. FlipCardMode in Hebrew->Russian front displays infinitive and hint controls', () => {

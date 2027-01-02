@@ -83,64 +83,52 @@ export const ComplexVerbHintBlock: React.FC<ComplexVerbHintBlockProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="w-full rounded-2xl bg-blue-50/80 dark:bg-blue-950/35 border border-blue-200/80 dark:border-blue-800/60 p-3 space-y-2.5 text-left select-none"
       >
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="inline-flex items-center p-0.5 rounded-xl bg-white/90 dark:bg-zinc-900/90 border border-blue-200/70 dark:border-zinc-700">
-            {hasPresent && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTense('present');
-                  onPlayHint('present');
-                }}
-                className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer ${
-                  selectedTense === 'present'
-                    ? 'bg-blue-600 text-white shadow-2xs font-bold'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 font-semibold'
-                }`}
-                title="Настоящее время фразы из комплекса"
-              >
-                Наст.
-              </button>
-            )}
-            {hasPast && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTense('past');
-                  onPlayHint('past');
-                }}
-                className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer ${
-                  selectedTense === 'past'
-                    ? 'bg-blue-600 text-white shadow-2xs font-bold'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 font-semibold'
-                }`}
-                title="Прошедшее время фразы из комплекса"
-              >
-                Прош.
-              </button>
-            )}
-          </div>
+        <div className={`grid gap-2 ${hasPresent && hasPast ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {hasPresent && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectTense('present');
+                onPlayHint('present');
+              }}
+              className={`h-9 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer border ${
+                selectedTense === 'present'
+                  ? isPlaying
+                    ? 'bg-blue-700 border-blue-700 text-white ring-2 ring-blue-400/50 animate-pulse shadow-xs'
+                    : 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                  : 'bg-white/90 dark:bg-zinc-900/90 border-blue-200/80 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:border-blue-400'
+              }`}
+              title="Воспроизвести фразу (настоящее время)"
+              aria-label="Воспроизвести фразу: настоящее время"
+            >
+              <Volume2 className={`w-4 h-4 shrink-0 ${isPlaying && selectedTense === 'present' ? 'animate-pulse' : ''}`} />
+              <span>Наст.</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onPlayHint();
-            }}
-            className={`h-8 px-3 rounded-xl font-bold text-xs flex items-center gap-1.5 transition active:scale-95 cursor-pointer shadow-xs shrink-0 ${
-              isPlaying
-                ? 'bg-blue-700 text-white ring-2 ring-blue-400/50 animate-pulse'
-                : 'bg-blue-600 hover:bg-blue-700 text-white'
-            }`}
-            title={`Воспроизвести фразу из комплекса (${
-              selectedTense === 'present' ? 'настоящее' : 'прошедшее'
-            } время)`}
-          >
-            <Volume2 className="w-3.5 h-3.5 shrink-0" />
-            <span>{isPlaying ? 'Играет...' : 'Слушать'}</span>
-          </button>
+          {hasPast && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectTense('past');
+                onPlayHint('past');
+              }}
+              className={`h-9 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer border ${
+                selectedTense === 'past'
+                  ? isPlaying
+                    ? 'bg-blue-700 border-blue-700 text-white ring-2 ring-blue-400/50 animate-pulse shadow-xs'
+                    : 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                  : 'bg-white/90 dark:bg-zinc-900/90 border-blue-200/80 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:border-blue-400'
+              }`}
+              title="Воспроизвести фразу (прошедшее время)"
+              aria-label="Воспроизвести фразу: прошедшее время"
+            >
+              <Volume2 className={`w-4 h-4 shrink-0 ${isPlaying && selectedTense === 'past' ? 'animate-pulse' : ''}`} />
+              <span>Прош.</span>
+            </button>
+          )}
         </div>
 
         {/* Кликабельные слова предложения (R-20) */}
@@ -201,79 +189,66 @@ export const ComplexVerbHintBlock: React.FC<ComplexVerbHintBlockProps> = ({
     );
   }
 
-  // Лицевая сторона: компактная полоска выбора Наст./Прош. + кнопка аудио-подсказки (без спойлера текста!)
+  // Лицевая сторона: 1 компактная строка — кнопки «🔊 Наст.» и «🔊 Прош.» (без лишней третьей кнопки!)
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="w-full max-w-md mx-auto flex flex-col items-center select-none"
+      className="w-full max-w-md mx-auto select-none"
     >
-      <div className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-2xl bg-amber-500/10 dark:bg-amber-500/15 border border-amber-300/70 dark:border-amber-700/60 shadow-2xs text-xs flex-wrap sm:flex-nowrap">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="hidden sm:flex items-center gap-1 text-amber-700 dark:text-amber-300 font-bold text-xs">
-            <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span>Подсказка:</span>
-          </div>
-          <span className="sr-only sm:hidden">Подсказка:</span>
-
-          <div className="inline-flex items-center p-0.5 rounded-xl bg-amber-200/60 dark:bg-zinc-800/90 border border-amber-300/50 dark:border-zinc-700/70">
-            {hasPresent && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTense('present');
-                  onPlayHint('present');
-                }}
-                className={`px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                  selectedTense === 'present'
-                    ? 'bg-white dark:bg-zinc-900 text-amber-800 dark:text-amber-200 shadow-2xs font-bold'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 font-semibold'
-                }`}
-                title="Настоящее время фразы из комплекса (нажмите для переключения и озвучки)"
-              >
-                Наст.
-              </button>
-            )}
-
-            {hasPast && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTense('past');
-                  onPlayHint('past');
-                }}
-                className={`px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                  selectedTense === 'past'
-                    ? 'bg-white dark:bg-zinc-900 text-amber-800 dark:text-amber-200 shadow-2xs font-bold'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 font-semibold'
-                }`}
-                title="Прошедшее время фразы из комплекса (нажмите для переключения и озвучки)"
-              >
-                Прош.
-              </button>
-            )}
-          </div>
+      <div className="flex items-center gap-2">
+        <div className="hidden sm:flex items-center gap-1 text-amber-700 dark:text-amber-300 font-bold text-xs shrink-0">
+          <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+          <span>Подсказка:</span>
         </div>
+        <span className="sr-only sm:hidden">Подсказка:</span>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onPlayHint();
-          }}
-          className={`flex-1 min-w-[140px] h-9 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shadow-xs ${
-            isPlaying
-              ? 'bg-amber-600 text-white ring-2 ring-amber-400/50 animate-pulse'
-              : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white'
-          }`}
-          title={`Воспроизвести фразу из комплекса (${
-            selectedTense === 'present' ? 'настоящее' : 'прошедшее'
-          } время)`}
-        >
-          <Volume2 className="w-4 h-4 shrink-0" />
-          <span className="truncate">{isPlaying ? 'Играет...' : 'Воспроизвести фразу'}</span>
-        </button>
+        <div className={`flex-1 grid gap-2 ${hasPresent && hasPast ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {hasPresent && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectTense('present');
+                onPlayHint('present');
+              }}
+              className={`h-10 px-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer border shadow-2xs ${
+                selectedTense === 'present'
+                  ? isPlaying
+                    ? 'bg-amber-600 border-amber-600 text-white ring-2 ring-amber-400/50 animate-pulse'
+                    : 'bg-gradient-to-r from-amber-500 to-orange-500 border-amber-500 text-white hover:from-amber-600 hover:to-orange-600'
+                  : 'bg-amber-50 dark:bg-amber-950/50 border-amber-300/70 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+              }`}
+              title="Воспроизвести фразу (настоящее время)"
+              aria-label="Воспроизвести фразу: настоящее время"
+            >
+              <Volume2 className={`w-4 h-4 shrink-0 ${isPlaying && selectedTense === 'present' ? 'animate-pulse' : ''}`} />
+              <span>Наст.</span>
+            </button>
+          )}
+
+          {hasPast && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectTense('past');
+                onPlayHint('past');
+              }}
+              className={`h-10 px-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer border shadow-2xs ${
+                selectedTense === 'past'
+                  ? isPlaying
+                    ? 'bg-amber-600 border-amber-600 text-white ring-2 ring-amber-400/50 animate-pulse'
+                    : 'bg-gradient-to-r from-amber-500 to-orange-500 border-amber-500 text-white hover:from-amber-600 hover:to-orange-600'
+                  : 'bg-amber-50 dark:bg-amber-950/50 border-amber-300/70 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+              }`}
+              title="Воспроизвести фразу (прошедшее время)"
+              aria-label="Воспроизвести фразу: прошедшее время"
+            >
+              <Volume2 className={`w-4 h-4 shrink-0 ${isPlaying && selectedTense === 'past' ? 'animate-pulse' : ''}`} />
+              <span>Прош.</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
