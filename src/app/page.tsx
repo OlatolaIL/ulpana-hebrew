@@ -1153,7 +1153,9 @@ export default function Home() {
     <div
       data-font-style={profile.fontStyle || 'print'}
       className={`flex flex-col bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-50 font-sans ${
-        currentView === 'lesson' ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'
+        currentView === 'lesson' || currentView === 'flashcards'
+          ? 'h-[100dvh] max-h-[100dvh] overflow-hidden'
+          : 'min-h-screen'
       }`}
     >
       {syncError && (
@@ -1206,7 +1208,7 @@ export default function Home() {
           currentView === 'lesson'
             ? 'p-1.5 sm:p-2 sm:px-4 flex flex-col overflow-hidden h-full'
             : currentView === 'flashcards'
-            ? 'px-2.5 sm:px-4 py-2 sm:py-4 pb-5 flex flex-col'
+            ? 'px-2.5 sm:px-4 py-2 sm:py-3 pb-3 flex flex-col overflow-hidden h-full min-h-0'
             : 'px-2 sm:px-4 py-4 md:py-6 pb-24 md:pb-8'
         }`}
       >
@@ -1260,7 +1262,7 @@ export default function Home() {
         )}
 
         {currentView === 'flashcards' && (
-          <div className="max-w-3xl mx-auto w-full flex-1 flex flex-col">
+          <div className="max-w-3xl mx-auto w-full flex-1 min-h-0 flex flex-col">
             <FlashcardTrainer
               key={`${flashcardTitle}-${flashcardWords.length}-${flashcardShuffle ? 'shuffled' : 'ordered'}`}
               initialWords={flashcardWords}

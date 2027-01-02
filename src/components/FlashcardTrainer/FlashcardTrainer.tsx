@@ -1124,8 +1124,9 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
   const displayTitle = customTitle;
 
   return (
-    <div className="w-full max-w-3xl mx-auto space-y-2.5 sm:space-y-3">
-      <TrainerHeader
+    <div className="w-full max-w-3xl mx-auto flex-1 min-h-0 flex flex-col gap-2 sm:gap-2.5">
+      <div className="shrink-0">
+        <TrainerHeader
         displayTitle={displayTitle}
         lessonId={lessonId}
         hasVerbs={hasVerbs}
@@ -1181,6 +1182,7 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
             : undefined
         }
       />
+      </div>
 
       {mode === 'flip' && (
         <FlipCardMode
@@ -1199,7 +1201,9 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
         />
       )}
 
-      {mode === 'builder' && (
+      {mode !== 'flip' && (
+        <div className="flex-1 min-h-0 overflow-y-auto pb-2">
+          {mode === 'builder' && (
         <BuilderMode
           currentWord={currentWord}
           userProfile={userProfile}
@@ -1273,6 +1277,8 @@ export const FlashcardTrainer: React.FC<FlashcardTrainerProps> = ({
           onSpeakHebrew={speakHebrew}
           onShuffleWords={handleShuffleWords}
         />
+      )}
+        </div>
       )}
 
       <PealimModal

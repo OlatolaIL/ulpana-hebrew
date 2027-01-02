@@ -199,13 +199,13 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
   const pictogram = getHebrewPictogram(currentWord.hebrew);
 
   return (
-    <div className="space-y-3">
-      {/* Сама карточка */}
+    <div className="flex-1 min-h-0 flex flex-col gap-2.5">
+      {/* Сама карточка (прокручивается внутри, чтобы нижние кнопки всегда оставались на первом экране) */}
       <div
         onClick={onFlipCard}
-        className={`bg-white dark:bg-zinc-900 border-2 rounded-[28px] p-4 sm:p-6 flex flex-col cursor-pointer shadow-lg transition duration-300 relative select-none ${
+        className={`flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white dark:bg-zinc-900 border-2 rounded-[28px] p-3.5 sm:p-6 flex flex-col cursor-pointer shadow-lg transition duration-300 relative select-none ${
           !isFlipped
-            ? 'border-zinc-200 dark:border-zinc-800 hover:border-blue-500/50 text-center min-h-[360px] sm:min-h-[350px] justify-between'
+            ? 'border-zinc-200 dark:border-zinc-800 hover:border-blue-500/50 text-center justify-between'
             : 'border-blue-500/35 dark:border-blue-500/40 text-left gap-3'
         }`}
       >
@@ -526,15 +526,15 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
         )}
       </div>
 
-      {/* Действия для лицевой стороны (!isFlipped) */}
+      {/* Действия для лицевой стороны (!isFlipped) — всегда закреплены снизу */}
       {!isFlipped ? (
-        <div className="space-y-2.5">
+        <div className="shrink-0 space-y-2 pb-[max(2px,env(safe-area-inset-bottom))]">
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={currentIndex === 0}
               onClick={onPrevWord}
-              className="h-14 w-14 sm:w-auto sm:px-5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 disabled:opacity-25 disabled:cursor-not-allowed hover:bg-zinc-50 dark:hover:bg-zinc-800 font-bold text-sm shadow-xs flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0"
+              className="h-13 w-13 sm:w-auto sm:px-5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 disabled:opacity-25 disabled:cursor-not-allowed hover:bg-zinc-50 dark:hover:bg-zinc-800 font-bold text-sm shadow-xs flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0"
               title="Предыдущее слово"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -544,7 +544,7 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
             <button
               type="button"
               onClick={onFlipCard}
-              className="flex-1 h-14 px-5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-base shadow-md flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
+              className="flex-1 h-13 px-5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-base shadow-md flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
             >
               <RotateCw className="w-5 h-5" />
               <span>Показать ответ</span>
@@ -552,13 +552,13 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
           </div>
         </div>
       ) : (
-        /* Действия для открытой карточки (isFlipped) — крупные кнопки под большой палец */
-        <div className="space-y-2 animate-in fade-in">
+        /* Действия для открытой карточки (isFlipped) — всегда закреплены на первом экране */
+        <div className="shrink-0 space-y-1.5 pb-[max(2px,env(safe-area-inset-bottom))] animate-in fade-in">
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => onNextWord(1)}
-              className="h-[58px] px-2 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-2 border-rose-400/80 dark:border-rose-700 font-extrabold text-[15px] sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
+              className="h-14 px-2 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-2 border-rose-400/80 dark:border-rose-700 font-extrabold text-[15px] sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
               title="Забыл (повторить скоро)"
             >
               <span>Забыл</span>
@@ -567,7 +567,7 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
             <button
               type="button"
               onClick={() => onNextWord(3)}
-              className="h-[58px] px-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border-2 border-amber-400/80 dark:border-amber-700 font-extrabold text-[15px] sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
+              className="h-14 px-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border-2 border-amber-400/80 dark:border-amber-700 font-extrabold text-[15px] sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
               title="С трудом"
             >
               <span>С трудом</span>
@@ -576,7 +576,7 @@ export const FlipCardMode: React.FC<FlipCardModeProps> = ({
             <button
               type="button"
               onClick={() => onNextWord(5)}
-              className="h-[58px] px-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-2 border-emerald-400/80 dark:border-emerald-700 font-extrabold text-[15px] sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
+              className="h-14 px-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-2 border-emerald-400/80 dark:border-emerald-700 font-extrabold text-[15px] sm:text-base shadow-sm transition active:scale-95 flex flex-col items-center justify-center cursor-pointer"
               title="Легко"
             >
               <span>Легко</span>
