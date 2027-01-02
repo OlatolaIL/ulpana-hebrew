@@ -34,6 +34,7 @@ import { findOfflineVerbConjugation } from '@/lib/verbConjugations';
 import { VerbConjugationView } from '@/components/VerbConjugationView';
 import { ThematicDecksView, ALL_DECKS } from './ThematicDecksView';
 import { LessonFlashcardsView } from './LessonFlashcardsView';
+import { DemonstrativesTrainer } from './DemonstrativesTrainer';
 import { useModalHistory } from '@/lib/useHistoryState';
 
 interface PersonalDictionaryProps {
@@ -53,7 +54,7 @@ interface PersonalDictionaryProps {
   onRequireAuth?: (deck: ThematicDeck) => void;
 }
 
-type DictTab = 'thematic' | 'lessons' | 'personal';
+type DictTab = 'thematic' | 'lessons' | 'personal' | 'demonstratives';
 type MasteryFilter = 'all' | 'due' | 'learning' | 'mastered';
 
 export const PersonalDictionary: React.FC<PersonalDictionaryProps> = ({
@@ -69,7 +70,7 @@ export const PersonalDictionary: React.FC<PersonalDictionaryProps> = ({
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('ulpana_dict_tab');
-      if (saved === 'thematic' || saved === 'lessons' || saved === 'personal') {
+      if (saved === 'thematic' || saved === 'lessons' || saved === 'personal' || saved === 'demonstratives') {
         return saved;
       }
     }
@@ -266,7 +267,7 @@ export const PersonalDictionary: React.FC<PersonalDictionaryProps> = ({
             setActiveTab('thematic');
             if (typeof window !== 'undefined') localStorage.setItem('ulpana_dict_tab', 'thematic');
           }}
-          className={`relative flex-1 py-2 sm:py-2.5 px-1 sm:px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer ${
+          className={`relative flex-1 py-2 sm:py-2.5 px-1 sm:px-3 rounded-xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer ${
             activeTab === 'thematic'
               ? 'bg-purple-600 text-white shadow-sm shadow-purple-600/20'
               : 'text-slate-700 dark:text-slate-300 hover:bg-white/40 dark:hover:bg-slate-700/60'
@@ -292,7 +293,7 @@ export const PersonalDictionary: React.FC<PersonalDictionaryProps> = ({
             setActiveTab('lessons');
             if (typeof window !== 'undefined') localStorage.setItem('ulpana_dict_tab', 'lessons');
           }}
-          className={`relative flex-1 py-2 sm:py-2.5 px-1 sm:px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer ${
+          className={`relative flex-1 py-2 sm:py-2.5 px-1 sm:px-3 rounded-xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer ${
             activeTab === 'lessons'
               ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
               : 'text-slate-700 dark:text-slate-300 hover:bg-white/40 dark:hover:bg-slate-700/60'
@@ -309,7 +310,7 @@ export const PersonalDictionary: React.FC<PersonalDictionaryProps> = ({
             setActiveTab('personal');
             if (typeof window !== 'undefined') localStorage.setItem('ulpana_dict_tab', 'personal');
           }}
-          className={`relative flex-1 py-2 sm:py-2.5 px-1 sm:px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer ${
+          className={`relative flex-1 py-2 sm:py-2.5 px-1 sm:px-3 rounded-xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer ${
             activeTab === 'personal'
               ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
               : 'text-slate-700 dark:text-slate-300 hover:bg-white/40 dark:hover:bg-slate-700/60'
@@ -319,7 +320,32 @@ export const PersonalDictionary: React.FC<PersonalDictionaryProps> = ({
           <span className="hidden sm:inline">Мой словарик</span>
           <span className="sm:hidden truncate">Словарик</span>
         </button>
+
+        {/* 4. Тренажёр указательных местоимений */}
+        <button
+          onClick={() => {
+            setActiveTab('demonstratives');
+            if (typeof window !== 'undefined') localStorage.setItem('ulpana_dict_tab', 'demonstratives');
+          }}
+          className={`relative flex-1 py-2 sm:py-2.5 px-1 sm:px-3 rounded-xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer ${
+            activeTab === 'demonstratives'
+              ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20'
+              : 'text-slate-700 dark:text-slate-300 hover:bg-white/40 dark:hover:bg-slate-700/60'
+          }`}
+          title="Тренажёр указательных местоимений (זה / זאת / אלה / הזה / הזאת / האלה)"
+        >
+          <span className="hidden sm:inline">Указательные</span>
+          <span dir="rtl" className="sm:hidden font-hebrew truncate">זה/זאת</span>
+        </button>
       </div>
+
+      {/* РЕНДЕР ВКЛАДКИ 4: «УКАЗАТЕЛЬНЫЕ МЕСТОИМЕНИЯ» */}
+      {activeTab === 'demonstratives' && (
+        <DemonstrativesTrainer
+          userProfile={userProfile}
+          onUpdateProfile={onUpdateProfile}
+        />
+      )}
 
       {/* РЕНДЕР ВКЛАДКИ 1: «ТЕМАТИЧЕСКИЕ КОЛОДЫ» */}
       {activeTab === 'thematic' && (
